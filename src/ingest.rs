@@ -30,7 +30,8 @@ struct Collection {
 
 #[derive(Deserialize)]
 struct Metadata {
-    count: usize,
+    // USGS omits count when the request has a limit.
+    count: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -67,7 +68,8 @@ pub fn parse_batch(reader: impl std::io::Read) -> Result<Batch, String> {
     let raw_count = collection.features.len();
     if collection
         .metadata
-        .is_some_and(|metadata| metadata.count != raw_count)
+        .and_then(|metadata| metadata.count)
+        .is_some_and(|count| count != raw_count)
     {
         return Err("USGS metadata.count ile kayıt sayısı uyuşmuyor".into());
     }

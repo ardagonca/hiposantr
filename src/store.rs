@@ -1,6 +1,6 @@
 use crate::ingest::Event;
 use duckdb::{params, Connection, Result, Transaction};
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS run (
@@ -197,14 +197,30 @@ impl Store {
             params![window.start, window.end],
             |row| row.get::<_, i64>(0),
         )?;
+        // USGS joins ids with commas itself, so no id contains one.
+        let ids: Vec<&str> = events.iter().map(|event| event.id.as_str()).collect();
+        let mut latest: HashMap<String, (String, Option<i64>)> = HashMap::new();
+        let mut stmt = tx.prepare("SELECT ext_id,raw_json,source_updated_ms FROM revision WHERE source='usgs' AND ext_id IN (SELECT unnest(string_split(?,','))) ORDER BY seq_id")?;
+        let mut rows = stmt.query([ids.join(",")])?;
+        while let Some(row) = rows.next()? {
+            latest.insert(row.get(0)?, (row.get(1)?, row.get(2)?));
+        }
         let mut seq: i64 =
-            tx.query_row("SELECT COALESCE(MAX(seq_id),0)+1 FROM revision", [], |r| {
+            tx.query_row("SELECT COALESCE(MAX(seq_id),0) FROM revision", [], |r| {
                 r.get(0)
             })?;
-        let mut stmt = tx.prepare("INSERT INTO revision SELECT ?, 'usgs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM (SELECT raw_json,source_updated_ms FROM revision WHERE source='usgs' AND ext_id=? ORDER BY seq_id DESC LIMIT 1) latest WHERE raw_json=? AND source_updated_ms IS NOT DISTINCT FROM ?)")?;
+        // Row-by-row INSERT took about 0.3 s per event; the appender joins this transaction.
+        let mut appender = tx.appender("revision")?;
         for event in events {
-            stmt.execute(params![
+            let content = (event.raw_json.clone(), event.source_updated_ms);
+            if latest.get(&event.id) == Some(&content) {
+                continue;
+            }
+            latest.insert(event.id.clone(), content);
+            seq += 1;
+            appender.append_row(params![
                 seq,
+                "usgs",
                 event.id,
                 event.origin_time_ms,
                 event.source_updated_ms,
@@ -215,13 +231,11 @@ impl Store {
                 event.magnitude,
                 event.mag_type,
                 event.status,
-                event.raw_json,
-                event.id,
-                event.raw_json,
-                event.source_updated_ms
+                event.raw_json
             ])?;
-            seq += 1;
         }
+        appender.flush()?;
+        drop(appender);
         tx.execute("UPDATE slice SET status='done',row_count=?,committed_ms=?,error=NULL WHERE start_ms=? AND end_ms=?", params![events.len() as i64,now,window.start,window.end])?;
         tx.execute("UPDATE run SET status='complete' WHERE NOT EXISTS (SELECT 1 FROM slice WHERE status<>'done')", [])?;
         Ok(())
@@ -258,6 +272,13 @@ impl Store {
 
     pub fn progress(&self) -> Result<Progress> {
         self.conn.query_row("SELECT COUNT(*),COUNT(*) FILTER (WHERE status='done'),COUNT(*) FILTER (WHERE status='failed'),COALESCE(SUM(row_count),0)::BIGINT,MAX(committed_ms),(SELECT status FROM run),(SELECT error FROM slice WHERE error IS NOT NULL ORDER BY (status='failed') DESC,retry_at_ms DESC,start_ms LIMIT 1),(SELECT not_before_ms FROM run),COALESCE(MAX(attempts) FILTER (WHERE status<>'done'),0)::BIGINT FROM slice", [], |r| Ok(Progress { total:r.get(0)?, done:r.get(1)?, failed:r.get(2)?, rows:r.get(3)?, last_commit:r.get(4)?, status:r.get(5)?, error:r.get(6)?, retry_at:r.get(7)?, attempts:r.get(8)? }))
+    }
+
+    #[cfg(test)]
+    pub fn revision_count(&self) -> i64 {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM revision", [], |r| r.get(0))
+            .unwrap()
     }
 
     pub fn events(&self) -> Result<Vec<Event>> {

@@ -643,6 +643,12 @@ mod tests {
         let fixture = &include_bytes!("../tests/fixtures/turkey_2023_02_06_08.geojson")[..];
         let mut fake = Fake::new(vec![count(316), decode(Kind::Query, 200, 0, fixture)]);
         assert!(run_step(&mut store, &mut fake, 200));
+        // Fetching the same records again must not add revisions.
+        let before = store.revision_count();
+        store.activate(window).unwrap();
+        let again = ingest::parse_batch(fixture).unwrap().events;
+        store.commit(window, &again, 300).unwrap();
+        assert_eq!((before, store.revision_count()), (316, 316));
         drop(store);
         // This is the same first snapshot used by the app, before it creates the network worker.
         let reopened = setup(&path, window);
