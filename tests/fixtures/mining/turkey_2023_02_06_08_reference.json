@@ -1,0 +1,144 @@
+{
+  "status": "reference, not truth",
+  "source_file": "tests/fixtures/turkey_2023_02_06_08.geojson",
+  "total_features": 316,
+  "mag_type_counts": {
+    "mb": 259,
+    "mwr": 43,
+    "mww": 14
+  },
+  "spec_compliant_mb_only": {
+    "note": "Tek magType (mb); docs/madencilik.md §0 olcek ayrimi kuralina uygun referans.",
+    "n_total": 259,
+    "min_mag": 3.9,
+    "max_mag": 6.0,
+    "mc_maxc_plus_0_2": {
+      "mc": 4.6,
+      "mode_mag": 4.4,
+      "mode_count": 47,
+      "tied_bins": [
+        4.4
+      ]
+    },
+    "mc_mbs": {
+      "mc": 4.3,
+      "status": "ok",
+      "b_at_mc": 1.397645,
+      "b_avg_6pt": 1.377669,
+      "sigma_b_at_mc": 0.101707,
+      "n_at_mc": 191
+    },
+    "b_at_mbs": {
+      "mc": 4.3,
+      "n": 191,
+      "sample_class": "standart harita",
+      "b": 1.397645,
+      "sigma_b": 0.101707
+    },
+    "b_at_maxc": {
+      "mc": 4.6,
+      "n": 65,
+      "sample_class": "kaba tarama",
+      "b": 1.353916,
+      "sigma_b": 0.188472
+    },
+    "second_check_at_chosen_mc": {
+      "mc_used": 4.3,
+      "bootstrap": {
+        "n_boot": 300,
+        "b_at_fixed_mc": {
+          "n_valid": 300,
+          "mean": 1.408606,
+          "std": 0.103872,
+          "p025": 1.22689,
+          "p975": 1.623531
+        },
+        "mc_maxc_plus_0_2": {
+          "n_valid": 300,
+          "mean": 4.594,
+          "std": 0.071046,
+          "p025": 4.4,
+          "p975": 4.7
+        },
+        "mc_mbs": {
+          "n_valid": 300,
+          "mean": 4.341333,
+          "std": 0.146845,
+          "p025": 4.2,
+          "p975": 4.8
+        }
+      },
+      "loglinear_ols": {
+        "b_ols": 1.169978,
+        "bins_used": 15
+      }
+    }
+  },
+  "all_mag_types_mixed_reference_only": {
+    "note": "Tum magType karisik (mb+mwr+mww); yalnizca karsilastirma referansi, gercek deger degildir.",
+    "n_total": 316,
+    "min_mag": 3.9,
+    "max_mag": 7.8,
+    "mc_maxc_plus_0_2": {
+      "mc": 4.6,
+      "mode_mag": 4.4,
+      "mode_count": 52,
+      "tied_bins": [
+        4.4
+      ]
+    },
+    "mc_mbs": {
+      "mc": 4.2,
+      "status": "ok",
+      "b_at_mc": 1.048037,
+      "b_avg_6pt": 1.087611,
+      "sigma_b_at_mc": 0.067552,
+      "n_at_mc": 278
+    },
+    "b_at_mbs": {
+      "mc": 4.2,
+      "n": 278,
+      "sample_class": "standart harita",
+      "b": 1.048037,
+      "sigma_b": 0.067552
+    },
+    "b_at_maxc": {
+      "mc": 4.6,
+      "n": 93,
+      "sample_class": "kaba tarama",
+      "b": 1.003463,
+      "sigma_b": 0.133138
+    },
+    "second_check_at_chosen_mc": {
+      "mc_used": 4.2,
+      "bootstrap": {
+        "n_boot": 300,
+        "b_at_fixed_mc": {
+          "n_valid": 300,
+          "mean": 1.058523,
+          "std": 0.069652,
+          "p025": 0.931249,
+          "p975": 1.206011
+        },
+        "mc_maxc_plus_0_2": {
+          "n_valid": 300,
+          "mean": 4.587,
+          "std": 0.088073,
+          "p025": 4.4,
+          "p975": 4.7
+        },
+        "mc_mbs": {
+          "n_valid": 300,
+          "mean": 4.248333,
+          "std": 0.081564,
+          "p025": 4.2,
+          "p975": 4.4
+        }
+      },
+      "loglinear_ols": {
+        "b_ols": 1.01732,
+        "bins_used": 19
+      }
+    }
+  }
+}

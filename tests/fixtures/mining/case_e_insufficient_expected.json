@@ -1,0 +1,36 @@
+{
+  "seed": 20260206,
+  "n_total": 25,
+  "expected_result": "yetersiz veri",
+  "mc": {
+    "method": null,
+    "mc": null,
+    "status": "yetersiz veri"
+  },
+  "b_value": {
+    "status": "yetersiz veri",
+    "reason": "Ham N < 30 oldugundan Mc hesaplanmaz; M >= Mc sonrasi N < 50 oldugundan b maskelidir."
+  },
+  "zbz": {
+    "status": "yetersiz veri",
+    "reason": "b hesaplanamadigindan ZBZ uretilmez (docs/madencilik.md §2)."
+  },
+  "spec_thresholds_reference": {
+    "mc_none_below": 30,
+    "mc_maxc_range": [
+      30,
+      49
+    ],
+    "mc_mbs_min": 50,
+    "b_masked_below": 50,
+    "b_coarse_range": [
+      50,
+      99
+    ],
+    "b_standard_range": [
+      100,
+      499
+    ],
+    "b_high_precision_min": 500
+  }
+}
