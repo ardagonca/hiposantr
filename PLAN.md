@@ -1,4 +1,4 @@
-# Deprem Dedektifi — v1 uygulama planı
+# Hiposantr — v1 uygulama planı
 
 Windows 11’de tek geliştiricinin sürdürebileceği ücretsiz, sunucusuz Rust masaüstü uygulaması. 1900’den bugüne katalogları yerelde saklar ve depremleri gerçek derinlikte oynatır. Zaman imleci ilerlerken veya geri alınırken kümeler ve Mc eşiğine göre hesaplanan b-değeri birlikte değişir. Hiçbir ekran veya çıktı deprem tahmini iddiası taşımaz.
 

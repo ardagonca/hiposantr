@@ -1,6 +1,6 @@
 # Madencilik Referans Test Verileri (v1)
 
-Bu klasör, `deprem-dedektifi` Rust madencilik kodunu (`Mc`, ZBZ, GK, Aki–Utsu `b` ve Shi–Bolt `σb`) bağımsız olarak doğrulamak için Python standart kütüphanesiyle (`SEED=20260206`) üretilmiş CSV girdilerini ve JSON beklenen sonuçlarını içerir.
+Bu klasör, `hiposantr` Rust madencilik kodunu (`Mc`, ZBZ, GK, Aki–Utsu `b` ve Shi–Bolt `σb`) bağımsız olarak doğrulamak için Python standart kütüphanesiyle (`SEED=20260206`) üretilmiş CSV girdilerini ve JSON beklenen sonuçlarını içerir.
 
 ## Yeniden Üretim
 `python tests/fixtures/mining/generate.py` komutu tüm CSV/JSON dosyalarını deterministik olarak yeniden üretir (ek paket gerektirmez; iki koşu bit-düzeyinde özdeştir).

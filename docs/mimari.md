@@ -1,4 +1,4 @@
-# Deprem Dedektifi — Windows 11 için yerel mimari
+# Hiposantr — Windows 11 için yerel mimari
 
 Tek geliştirici, tek Rust süreci, yerel disk ve ücretsiz veri kaynakları. Ağ yalnızca katalog indirmek için gerekir. Uygulama gözlemleri inceler, deprem tahmini yapmaz.
 

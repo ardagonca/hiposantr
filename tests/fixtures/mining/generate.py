@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent reference data generator for deprem-dedektifi v1 mining tests.
+"""Independent reference data generator for hiposantr v1 mining tests.
 
 Uses only the Python standard library with a fixed seed so all CSV inputs and
 JSON expected outputs are deterministically reproducible.

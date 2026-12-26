@@ -2,7 +2,7 @@
 
 Bu bölümü ve aşağıdan yalnız seçilen görev bloğunu kullan.
 
-Deprem Dedektifi, Windows 11 için ücretsiz, sunucusuz, tek Rust paketli yerel katalog inceleme uygulamasıdır. eframe/egui + wgpu ile gerçek derinlikte 3B oynatma, DuckDB ile yerel geçmiş ve izinli Parquet aktarımı sağlar. Zaman değiştikçe kümeler ve Mc eşiğiyle hesaplanan b birlikte güncellenir. Hiçbir ekran veya çıktıda deprem tahmini iddiası kullanma.
+Hiposantr, Windows 11 için ücretsiz, sunucusuz, tek Rust paketli yerel katalog inceleme uygulamasıdır. eframe/egui + wgpu ile gerçek derinlikte 3B oynatma, DuckDB ile yerel geçmiş ve izinli Parquet aktarımı sağlar. Zaman değiştikçe kümeler ve Mc eşiğiyle hesaplanan b birlikte güncellenir. Hiçbir ekran veya çıktıda deprem tahmini iddiası kullanma.
 
 Önce proje kökündeki PLAN.md, docs/mimari.md ve docs/madencilik.md dosyalarını oku. Kapsam, kaynak sırası ve aşamalarda PLAN.md geçerlidir. Mimariyi uygulama ayrıntıları, madencilik §§0–2, 4, 7A.1, 7B’nin ilk iki dizisi ve §8’i yöntemler için kullan.
 

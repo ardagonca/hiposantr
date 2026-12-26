@@ -1,4 +1,4 @@
-# Deprem Dedektifi — Veri Madenciliği Tasarım Şartnamesi
+# Hiposantr — Veri Madenciliği Tasarım Şartnamesi
 
 > **Temel İlke:** Uygulama yalnızca tarihsel ve güncel katalogları (**USGS 1900–günümüz tek zorunlu kaynak; EMSC M0 iznine bağlı koşullu ikinci kaynak; AFAD yalnız yakın dönem için isteğe bağlı**) istatistiksel olarak inceler; **hiçbir ekranda veya çıktıda deprem tahmini/öngörüsü iddiasında bulunmaz.**
 

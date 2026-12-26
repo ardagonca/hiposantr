@@ -172,7 +172,7 @@ impl Source for HttpSource {
         let response = match self
             .agent
             .get(&url)
-            .set("User-Agent", "deprem-dedektifi/0.1")
+            .set("User-Agent", "hiposantr/0.1")
             .call()
         {
             Ok(response) | Err(ureq::Error::Status(_, response)) => response,
@@ -341,7 +341,7 @@ fn db_path() -> Result<PathBuf, String> {
     let profile = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .ok_or("Kullanıcı profili bulunamadı")?;
-    let dir = PathBuf::from(profile).join("DepremDedektifi");
+    let dir = PathBuf::from(profile).join("Hiposantr");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     Ok(dir.join("catalog.duckdb"))
 }

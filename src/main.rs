@@ -18,7 +18,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Deprem Dedektifi",
+        "Hiposantr",
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )
@@ -80,7 +80,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll_catalog(ctx);
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
-            ui.heading("Deprem Dedektifi");
+            ui.heading("Hiposantr");
             ui.label("Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.");
             ui.separator();
             ui.hyperlink_to(

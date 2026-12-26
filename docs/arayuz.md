@@ -1,4 +1,4 @@
-# Deprem Dedektifi — v1 arayüz tasarımı (egui + wgpu)
+# Hiposantr — v1 arayüz tasarımı (egui + wgpu)
 
 Windows 11 yerli masaüstü uygulaması için tek pencereli, koyu temalı 3B deprem inceleme ekranı. Kapsam yalnız [PLAN.md](../PLAN.md) ve [mimari.md](mimari.md) v1 sınırları içindedir.
 
@@ -6,7 +6,7 @@ Windows 11 yerli masaüstü uygulaması için tek pencereli, koyu temalı 3B dep
 
 ```text
 +--------------------------------------------------------------------------------------------------+
-| Deprem Dedektifi | [USGS v] [Kesit K: Son v] [Yenile] [Parquet] | [Çevrimdışı / İndirme %] | [?] |
+| Hiposantr        | [USGS v] [Kesit K: Son v] [Yenile] [Parquet] | [Çevrimdışı / İndirme %] | [?] |
 | Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.                               |
 +-------------------------------------------------------------------+------------------------------+
 |                                                                   | FİLTRE VE KATMAN             |

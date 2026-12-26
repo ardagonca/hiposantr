@@ -672,19 +672,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
-name = "deprem-dedektifi"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "chrono",
- "duckdb",
- "eframe",
- "serde",
- "serde_json",
- "ureq 2.12.1",
-]
-
-[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1205,6 +1192,19 @@ name = "hexf-parse"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dfa686283ad6dd069f105e5ab091b04c62850d3e4cf5d67debad1933f55023df"
+
+[[package]]
+name = "hiposantr"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "chrono",
+ "duckdb",
+ "eframe",
+ "serde",
+ "serde_json",
+ "ureq 2.12.1",
+]
 
 [[package]]
 name = "http"

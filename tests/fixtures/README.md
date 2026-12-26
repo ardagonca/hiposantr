@@ -1,4 +1,4 @@
-# USGS Test Verileri (deprem-dedektifi)
+# USGS Test Verileri (hiposantr)
 
 Kaynak: USGS FDSN Event Web Service (`User-Agent: deprem-dedektifi-fixtures/1.0`, 32 istek, 587 KB). Tum dosyalar degistirilmeden kaydedilmistir.
 
