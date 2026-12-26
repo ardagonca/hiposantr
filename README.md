@@ -6,6 +6,8 @@ Türkiye ve çevresinin deprem geçmişini gerçek derinliğiyle 3B gösteren Wi
 
 > Hiposantr geçmiş kayıtları inceleme aracıdır, deprem tahmini yapmaz.
 
+![Hiposantr'da 1900'den bugüne 36.446 deprem: solda 3B sahne, sağda tamlık büyüklüğü paneli, altta zaman çizelgesi](docs/ekran.png)
+
 ## Özellikler
 
 - **Gerçek derinlik:** Depremler yer altındaki konumlarında çizilir, üç eksende de ölçek aynıdır. Renk derinliği, boyut büyüklüğü gösterir.
