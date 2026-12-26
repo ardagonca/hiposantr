@@ -15,6 +15,7 @@ Türkiye ve çevresinin deprem geçmişini gerçek derinliğiyle 3B gösteren Wi
 - **Zaman çizelgesi:** Seçilen tarih aralığı ileri oynatılır veya imleçle geri sarılır. M6,5 ve üzeri depremler çubukta işaretlidir.
 - **Deprem seçimi:** Tıklanan depremin ayrıntıları ve kayıt geçmişi görünür.
 - **Tamlık büyüklüğü (Mc):** Kataloğun hangi büyüklükten itibaren eksiksiz sayılabileceği, seçilen büyüklük türü ve imlece kadar olan süre için hesaplanır. Veri azsa "yetersiz veri" yazar.
+- **b-değeri ve kümeler:** b-değeri hata payıyla verilir. Depremler Zaliapin–Ben-Zion yöntemiyle kümelenmiş ve arka plan olarak ayrılır, Gardner–Knopoff ile karşılaştırılır. Yöntemlerin ne kadar tuttuğu [doğrulama raporunda](docs/dogrulama.md).
 - **Parquet aktarımı:** Seçili bilgi kesiti, başka araçlarda açılabilen Parquet dosyalarına yazılır.
 - **Eksik veri gizlenmez:** Derinliği bilinmeyen depremler sahneye konmaz, sayıları ayrıca yazılır. İnemeyen dilimler hata olarak görünür.
 
@@ -69,7 +70,8 @@ Ağ ve veritabanı işleri ayrı iş parçacıklarında yürür, arayüz bunlar�
 | [`src/store.rs`](src/store.rs) | DuckDB tabloları ve transaction'lar |
 | [`src/scene.rs`](src/scene.rs) | Koordinat dönüşümü, kamera, deprem seçimi, GPU çizimi |
 | [`src/timeline.rs`](src/timeline.rs) | Zaman aralığı ve oynatma |
-| [`src/mine.rs`](src/mine.rs) | Tamlık büyüklüğü (Mc) |
+| [`src/mine.rs`](src/mine.rs) | Mc, b-değeri ve kümeleme |
+| [`src/analysis.rs`](src/analysis.rs) | Analiz işçisi, iptal ve bekleme |
 
 ## Yol haritası
 
@@ -78,7 +80,7 @@ Ağ ve veritabanı işleri ayrı iş parçacıklarında yürür, arayüz bunlar�
 - [x] **M2:** Kesintiye dayanıklı yerel katalog
 - [x] **M3:** Katalog güncelleme, kayıt geçmişi ve Parquet aktarımı
 - [x] **M4:** Zaman çizelgesi, deprem seçimi, kıyı çizgileri ve tamlık büyüklüğü (Mc)
-- [ ] **M5:** b-değeri ve deprem kümeleri
+- [x] **M5:** b-değeri ve deprem kümeleri ([bilinen sınırlar ve ölçülmeyenler](docs/dogrulama.md))
 
 ## Geliştirme
 

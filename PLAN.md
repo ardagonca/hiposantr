@@ -84,8 +84,11 @@ Her aşama tek başına çalışır bir sürüm bırakır. Aşağıdaki önerile
 4. Değişen tamlık ve ölçekler b’yi çarpıtabilir. Türleri ayır, Mc ve N maskesini uygula.
 5. Yoğun kümeler oynatmayı yavaşlatabilir. Eski işleri iptal et, kare sürelerini ve sonuç gecikmesini ayrı ölç.
 
+## Bilinen sınırlar
+
+- ZBZ, ETAS testinin ikinci döneminde F1≥0,85 hedefini tutturmuyor (0,75) ve bu veride hiçbir eşik tutturamıyor ([ölçümler](docs/dogrulama.md)). 27 Aralık 2026 kararı: hedef düşürülmedi, sınır olarak kabul edildi.
+
 ## Açık sorular
 
 - AFAD hangi aşamada eklenecek, kullanım izni nasıl netleşecek? Eşleştirmede zaman, uzaklık ve büyüklük toleransları ne olacak, çakışmada hangi kaynağın değeri gösterilecek?
-- Mc’nin hata payı hangi yöntemle hesaplanacak? Şartnamede yöntem yok, ekranda hesaplanmadığı yazıyor.
-- M5 öncesi η₀ çukurunun sayısal seçim kuralı ve ETAS üretim parametreleri hangi dayanakla seçilecek? Eksik kararları uygulamadan önce sor.
+- İzmit–Düzce’de bölgesel b değişimi USGS verisiyle görülemiyor, Mc üstünde yeterli deprem kalmıyor ([ölçümler](docs/dogrulama.md)). AFAD verisi eklenince yeniden bakılacak mı?

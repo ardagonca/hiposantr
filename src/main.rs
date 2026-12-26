@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analysis;
 mod catalog;
 mod ingest;
 mod mine;
@@ -26,6 +27,46 @@ fn main() -> eframe::Result<()> {
     )
 }
 
+/// What a clustering result depends on. The cursor only matters through Mc and b.
+#[derive(Clone, Debug, PartialEq)]
+struct ClusterKey {
+    generation: u64,
+    range: std::ops::Range<usize>,
+    mag_type: String,
+    mc: i32,
+    b: f64,
+}
+
+/// Event indices of the analysed sample and their labels.
+struct ClusterResult {
+    sample: Vec<usize>,
+    labels: mine::Clusters,
+}
+
+/// Mc and b held fixed while the cursor moves.
+struct Lock {
+    generation: u64,
+    start: usize,
+    mag_type: String,
+    mc: i32,
+    b: mine::BValue,
+    cursor: i64,
+}
+
+/// Colours currently on the GPU.
+#[derive(Clone, Debug, PartialEq)]
+enum Paint {
+    Depth,
+    Waiting,
+    Clusters(ClusterKey, f64),
+}
+
+type ErrorKey = (u64, std::ops::Range<usize>, String);
+
+const CLUSTERED: [u8; 3] = [0x56, 0xB4, 0xE9];
+const BACKGROUND: [u8; 3] = [0x99, 0x99, 0x99];
+const EXCLUDED: [u8; 3] = [0x40, 0x48, 0x52];
+
 struct App {
     commands: mpsc::Sender<catalog::Command>,
     messages: mpsc::Receiver<catalog::Message>,
@@ -40,6 +81,13 @@ struct App {
     selected: Option<usize>,
     history: Option<catalog::History>,
     mag_type: String,
+    /// Changes whenever `events` is replaced.
+    generation: u64,
+    mc_error: analysis::Worker<ErrorKey, (Option<f64>, usize)>,
+    clusters: analysis::Worker<ClusterKey, ClusterResult>,
+    lock: Option<Lock>,
+    by_cluster: bool,
+    paint: Paint,
     scene: scene::Scene,
     camera: scene::Camera,
     home: scene::Camera,
@@ -64,6 +112,12 @@ impl App {
             selected: None,
             history: None,
             mag_type: String::new(),
+            generation: 0,
+            mc_error: analysis::Worker::new(&cc.egui_ctx),
+            clusters: analysis::Worker::new(&cc.egui_ctx),
+            lock: None,
+            by_cluster: false,
+            paint: Paint::Waiting,
             scene: scene::Scene::new(state),
             camera: scene::Camera::default(),
             home: scene::Camera::default(),
@@ -86,12 +140,14 @@ impl App {
                 }
                 if let Some(events) = snapshot.events {
                     let id = self.selected.map(|i| self.events[i].id.clone());
-                    self.scene.set_events(&events);
                     self.home = scene::Camera::frame(&events);
                     if self.auto_frame {
                         self.camera = self.home;
                     }
                     self.events = events;
+                    self.generation += 1;
+                    self.paint = Paint::Waiting;
+                    self.repaint(Paint::Depth, |_| None);
                     let types = self.type_counts();
                     if !types.iter().any(|(name, _)| *name == self.mag_type) {
                         let most = types.into_iter().max_by_key(|(_, count)| *count);
@@ -126,6 +182,26 @@ impl App {
             *counts.entry(name.to_lowercase()).or_insert(0) += 1;
         }
         counts
+    }
+
+    /// Uploads colours only when they change. `label` gives an event's cluster state.
+    fn repaint(&mut self, paint: Paint, label: impl Fn(usize) -> Option<bool>) {
+        if paint == self.paint {
+            return;
+        }
+        let events = &self.events;
+        self.scene.set_events(events, |i| {
+            if paint == Paint::Depth {
+                return scene::depth_color(events[i].depth_km.unwrap_or_default());
+            }
+            let [r, g, b] = match label(i) {
+                Some(true) => CLUSTERED,
+                Some(false) => BACKGROUND,
+                None => EXCLUDED,
+            };
+            [r, g, b, 255].map(|c| f32::from(c) / 255.0)
+        });
+        self.paint = paint;
     }
 
     fn selection_panel(&self, ui: &mut egui::Ui) {
@@ -175,7 +251,7 @@ impl App {
         }
     }
 
-    fn completeness_panel(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>) {
+    fn analysis_panel(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>) {
         ui.heading("Tamlık büyüklüğü (Mc)");
         let types = self.type_counts();
         egui::ComboBox::from_label("Büyüklük türü")
@@ -186,65 +262,264 @@ impl App {
                     ui.selectable_value(&mut self.mag_type, name, text);
                 }
             });
-        // shortcut: recomputed on every repaint, move to the M5 analysis worker for larger catalogs.
-        let total = range.len();
-        let result = mine::completeness(
-            self.events[range]
-                .iter()
-                .filter(|e| {
-                    let name = e.mag_type.as_deref();
-                    name.is_some_and(|name| name.eq_ignore_ascii_case(&self.mag_type))
-                })
-                .filter_map(|e| e.magnitude),
-        );
+        let mag_type = self.mag_type.clone();
+        let of_type = |e: &ingest::Event| {
+            let name = e.mag_type.as_deref();
+            let same = name.is_some_and(|name| name.eq_ignore_ascii_case(&mag_type));
+            e.magnitude.filter(|_| same)
+        };
+        // Counting is linear, so Mc and b always belong to the cursor on screen.
+        let result = mine::completeness(self.events[range.clone()].iter().filter_map(of_type));
         ui.label(format!(
             "N: {} · Türü farklı veya bilinmeyen: {}",
             result.n,
-            total - result.n
+            range.len() - result.n
         ));
-        let mut line = None;
-        match result.mc {
-            mine::Mc::Insufficient => ui.strong("yetersiz veri"),
-            mine::Mc::Unstable => ui.strong("belirsiz (b kararlı değil)"),
+        let mc = match result.mc {
+            mine::Mc::Insufficient => {
+                ui.strong("yetersiz veri");
+                None
+            }
+            mine::Mc::Unstable => {
+                ui.strong("belirsiz (b kararlı değil)");
+                None
+            }
             mine::Mc::Value { mc, method } => {
-                line = Some(mc);
-                ui.strong(format!("Mc = {mc:.1} · {method}"))
+                let key = (self.generation, range.clone(), mag_type.clone());
+                let bins = &result.bins;
+                let error = self.mc_error.get(ui.ctx(), &key, || {
+                    let bins = bins.clone();
+                    Box::new(move |cancelled| mine::mc_error(&bins, cancelled))
+                });
+                let error = match error {
+                    Some((Some(error), valid)) if *valid < 300 => {
+                        format!("± {error:.2} ({valid}/300 örneklemde bulundu)")
+                    }
+                    Some((Some(error), _)) => format!("± {error:.2}"),
+                    Some((None, _)) => "(hata payı belirsiz)".into(),
+                    None => "± hesaplanıyor…".into(),
+                };
+                ui.strong(format!("Mc = {mc:.1} {error} · {method}"));
+                Some((mc * 10.0).round() as i32)
             }
         };
-        if let (Some((&low, _)), Some((&high, _))) =
-            (result.bins.first_key_value(), result.bins.last_key_value())
+        let magnitude = |bin: i32| format!("M{:.1}", f64::from(bin) / 10.0);
+        histogram(ui, &result.bins, mc.map(|mc| mc as f32), magnitude);
+        ui.small("Sarı çizgi Mc. Bütün kutu ve başlangıçtan imlece kadar olan süre için. Uzun aralıklarda yanıltabilir, çünkü eski yıllarda küçük depremlerin çoğu kaydedilmemiştir.");
+
+        ui.separator();
+        ui.heading("b-değeri");
+        let current = mc
+            .and_then(|mc| mine::b_value(&result.bins, mc).map(|b| (mc, b)))
+            .filter(|(_, b)| b.class().is_some());
+        match (current, mc) {
+            (Some((_, b)), _) => {
+                ui.strong(format!("b = {:.2} ± {:.2}", b.b, b.sigma));
+                let class = b.class().unwrap_or_default();
+                ui.label(format!("M≥Mc: N = {} · {class}", b.n));
+            }
+            (None, Some(_)) => {
+                ui.strong("yetersiz veri (Mc üzerinde 50'den az deprem)");
+            }
+            (None, None) => {
+                ui.strong("Mc olmadan hesaplanmaz");
+            }
+        }
+
+        ui.separator();
+        ui.heading("Kümeler");
+        if self.lock.as_ref().is_some_and(|lock| {
+            (lock.generation, lock.start, &lock.mag_type)
+                != (self.generation, range.start, &self.mag_type)
+        }) {
+            self.lock = None;
+        }
+        let cursor = self.timeline.window().1;
+        let mut locked = self.lock.is_some();
+        let enabled = locked || current.is_some();
+        let toggle = egui::Checkbox::new(&mut locked, "Mc ve b'yi kilitle");
+        if ui
+            .add_enabled(enabled, toggle)
+            .on_hover_text("Oynatırken kümelerin her karede güncellenmesini sağlar")
+            .changed()
         {
-            let size = egui::vec2(ui.available_width(), 70.0);
-            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-            let width = rect.width() / (high - low + 1) as f32;
-            let peak = *result.bins.values().max().unwrap_or(&1) as f32;
-            let left = |bin: f32| rect.left() + (bin - low as f32) * width;
-            for (&bin, &count) in &result.bins {
-                let height = (rect.height() * count as f32 / peak).max(1.0);
-                let bar = egui::Rect::from_min_max(
-                    egui::pos2(left(bin as f32), rect.bottom() - height),
-                    egui::pos2(left(bin as f32) + (width - 1.0).max(1.0), rect.bottom()),
-                );
-                ui.painter()
-                    .rect_filled(bar, 0.0, egui::Color32::from_rgb(0x56, 0xB4, 0xE9));
-            }
-            if let Some(mc) = line {
-                let x = left(mc as f32 * 10.0);
-                let stroke = egui::Stroke::new(1.5_f32, timeline::MARK);
-                ui.painter().vline(x, rect.y_range(), stroke);
-            }
-            if let Some(at) = response.hover_pos() {
-                let bin = low + ((at.x - rect.left()) / width) as i32;
-                let count = result.bins.get(&bin).copied().unwrap_or(0);
-                response.on_hover_text(format!("M{:.1}: {count} deprem", f64::from(bin) / 10.0));
-            }
+            self.lock = current.filter(|_| locked).map(|(mc, b)| Lock {
+                generation: self.generation,
+                start: range.start,
+                mag_type: mag_type.clone(),
+                mc,
+                b,
+                cursor,
+            });
+        }
+        if let Some(lock) = &self.lock {
             ui.small(format!(
-                "M{:.1} – M{:.1} · sarı çizgi Mc",
-                f64::from(low) / 10.0,
-                f64::from(high) / 10.0
+                "Kilitli: Mc {:.1}, b {:.2} ± {:.2} (N = {}), {} imlecinden{}",
+                f64::from(lock.mc) / 10.0,
+                lock.b.b,
+                lock.b.sigma,
+                lock.b.n,
+                &catalog::utc(lock.cursor)[..10],
+                if lock.cursor > cursor {
+                    ". Bu değerlerde şimdiki imleçten sonraki depremler de var."
+                } else {
+                    ""
+                }
             ));
         }
-        ui.small("Bütün kutu ve başlangıçtan imlece kadar olan süre için. Uzun aralıklarda yanıltabilir, çünkü eski yıllarda küçük depremlerin çoğu kaydedilmemiştir. Mc için hata payı hesaplanmıyor.");
+        ui.checkbox(&mut self.by_cluster, "Sahneyi kümelere göre renklendir");
+        let hidden = if self.by_cluster {
+            Paint::Waiting
+        } else {
+            Paint::Depth
+        };
+        let fixed = self.lock.as_ref().map(|lock| (lock.mc, lock.b)).or(current);
+        let Some((mc, b)) = fixed else {
+            ui.strong("yetersiz veri (b olmadan hesaplanmaz)");
+            self.repaint(hidden, |_| None);
+            return;
+        };
+        let key = ClusterKey {
+            generation: self.generation,
+            range: timeline::range(&self.events, self.timeline.bounds()),
+            mag_type: mag_type.clone(),
+            mc,
+            b: b.b,
+        };
+        let events = &self.events;
+        let result = self.clusters.get(ui.ctx(), &key, || {
+            // The whole range is labelled once; the cursor then only takes a prefix.
+            let (sample, quakes): (Vec<usize>, Vec<mine::Quake>) = key
+                .range
+                .clone()
+                .filter_map(|i| {
+                    let event = &events[i];
+                    let mag = of_type(event).filter(|m| (m * 10.0 + 0.5).floor() as i32 >= mc)?;
+                    let [x, y, _] = scene::local(event.longitude, event.latitude, 0.0);
+                    let year = event.origin_time_ms as f64 / 31_557_600_000.0;
+                    Some((i, mine::Quake { year, x, y, mag }))
+                })
+                .unzip();
+            Box::new(move |cancelled| {
+                let labels = mine::clusters(&quakes, b.b, cancelled)?;
+                Some(ClusterResult { sample, labels })
+            })
+        });
+        let Some(ClusterResult { sample, labels }) = result else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("hesaplanıyor…");
+            });
+            self.repaint(hidden, |_| None);
+            return;
+        };
+        let n = sample.partition_point(|&i| i < range.end);
+        let nearest = &labels.nearest[..n];
+        let etas = || nearest.iter().flatten().map(|(_, eta)| *eta);
+        let Some(limit) = mine::threshold(etas()) else {
+            ui.strong("çukur belirsiz, kümeleme yapılmadı");
+            self.repaint(hidden, |_| None);
+            return;
+        };
+        let clustered: Vec<bool> = nearest
+            .iter()
+            .map(|n| n.is_some_and(|(_, eta)| eta < limit))
+            .collect();
+        let count = |zbz: bool, gk: bool| {
+            let pairs = clustered.iter().zip(&labels.gk[..n]);
+            pairs
+                .filter(|(a, b)| (**a, b.is_some()) == (zbz, gk))
+                .count()
+        };
+        let (both, only_zbz, only_gk) = (count(true, true), count(true, false), count(false, true));
+        ui.label(format!(
+            "ZBZ: {} kümelenmiş, {} arka plan",
+            both + only_zbz,
+            n - both - only_zbz
+        ));
+        ui.label(format!(
+            "GK: {} kümelenmiş, {} arka plan",
+            both + only_gk,
+            n - both - only_gk
+        ));
+        ui.label(format!(
+            "Yalnız ZBZ: {only_zbz} · Yalnız GK: {only_gk} · N = {n}"
+        ));
+        histogram(
+            ui,
+            &mine::eta_bins(etas()),
+            Some(limit as f32 * 2.0),
+            |bin| format!("log10 η {:.1}", f64::from(bin) / 2.0),
+        );
+        ui.small(format!(
+            "Sarı çizgi eşik (log10 η₀ = {limit:.2}), solundakiler kümelenmiş sayılır. Sentetik testlerde depremlerin yaklaşık %75-90'ı doğru ayrıldı."
+        ));
+        if let Some(i) = self
+            .selected
+            .and_then(|i| sample[..n].binary_search(&i).ok())
+        {
+            let state = if clustered[i] {
+                "kümelenmiş"
+            } else {
+                "arka plan"
+            };
+            ui.label(format!("Seçili deprem (ZBZ): {state}"));
+            if let Some((parent, _)) = nearest[i] {
+                ui.small(format!(
+                    "En yakın önceki deprem: {}",
+                    events[sample[parent]].id
+                ));
+            }
+        }
+        // Labels beyond the cursor are not drawn, so only a new threshold or key repaints.
+        if self.by_cluster {
+            let states: std::collections::HashMap<usize, bool> = sample
+                .iter()
+                .zip(&labels.nearest)
+                .map(|(&i, n)| (i, n.is_some_and(|(_, eta)| eta < limit)))
+                .collect();
+            self.repaint(Paint::Clusters(key, limit), |i| states.get(&i).copied());
+        } else {
+            self.repaint(Paint::Depth, |_| None);
+        }
+    }
+}
+
+/// Bars for integer bins with an optional marker at a bin's left edge.
+fn histogram(
+    ui: &mut egui::Ui,
+    bins: &std::collections::BTreeMap<i32, usize>,
+    line: Option<f32>,
+    name: impl Fn(i32) -> String,
+) {
+    let (Some((&low, _)), Some((&high, _))) = (bins.first_key_value(), bins.last_key_value())
+    else {
+        return;
+    };
+    let size = egui::vec2(ui.available_width(), 70.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let width = rect.width() / (high - low + 1) as f32;
+    let peak = *bins.values().max().unwrap_or(&1) as f32;
+    let left = |bin: f32| rect.left() + (bin - low as f32) * width;
+    let [r, g, b] = CLUSTERED;
+    for (&bin, &count) in bins {
+        let height = (rect.height() * count as f32 / peak).max(1.0);
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(left(bin as f32), rect.bottom() - height),
+            egui::pos2(left(bin as f32) + (width - 1.0).max(1.0), rect.bottom()),
+        );
+        ui.painter()
+            .rect_filled(bar, 0.0, egui::Color32::from_rgb(r, g, b));
+    }
+    if let Some(line) = line {
+        let stroke = egui::Stroke::new(1.5_f32, timeline::MARK);
+        ui.painter().vline(left(line), rect.y_range(), stroke);
+    }
+    ui.small(format!("{} – {}", name(low), name(high)));
+    if let Some(at) = response.hover_pos() {
+        let bin = low + ((at.x - rect.left()) / width) as i32;
+        let count = bins.get(&bin).copied().unwrap_or(0);
+        response.on_hover_text(format!("{}: {count} deprem", name(bin)));
     }
 }
 
@@ -372,11 +647,28 @@ impl eframe::App for App {
         });
         egui::TopBottomPanel::bottom("legend").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Derinlik:");
-                for (depth, label) in [(0.0, "≤0 km"), (50.0, "50 km"), (100.0, "≥100 km")] {
-                    let [r, g, b, _] = scene::depth_color(depth);
+                let depth = |km| {
+                    let [r, g, b, _] = scene::depth_color(km);
+                    [r, g, b].map(|c| (c * 255.0) as u8)
+                };
+                let colors = if self.by_cluster {
+                    ui.label("ZBZ:");
+                    [
+                        (CLUSTERED, "kümelenmiş"),
+                        (BACKGROUND, "arka plan"),
+                        (EXCLUDED, "analiz dışı veya hesaplanıyor"),
+                    ]
+                } else {
+                    ui.label("Derinlik:");
+                    [
+                        (depth(0.0), "≤0 km"),
+                        (depth(50.0), "50 km"),
+                        (depth(100.0), "≥100 km"),
+                    ]
+                };
+                for ([r, g, b], label) in colors {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 18.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 4.5, egui::Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8));
+                    ui.painter().circle_filled(rect.center(), 4.5, egui::Color32::from_rgb(r, g, b));
                     ui.label(label);
                 }
                 ui.separator();
@@ -401,7 +693,9 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     self.selection_panel(ui);
                     ui.separator();
-                    self.completeness_panel(ui, range.clone());
+                    self.analysis_panel(ui, range.clone());
+                    ui.separator();
+                    ui.small("Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.");
                 });
             });
         egui::CentralPanel::default().show(ctx, |ui| {

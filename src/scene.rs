@@ -23,7 +23,7 @@ fn ecef(longitude: f64, latitude: f64, depth: f64) -> [f64; 3] {
     ]
 }
 
-fn local(longitude: f64, latitude: f64, depth: f64) -> [f64; 3] {
+pub fn local(longitude: f64, latitude: f64, depth: f64) -> [f64; 3] {
     let [x, y, z] = ecef(longitude, latitude, depth);
     let [cx, cy, cz] = ecef(LON, LAT, 0.0);
     let (x, y, z) = (x - cx, y - cy, z - cz);
@@ -431,17 +431,18 @@ impl Scene {
     }
 
     /// Events must be sorted by origin time; the window then selects one instance range.
-    pub fn set_events(&mut self, events: &[Event]) {
+    pub fn set_events(&mut self, events: &[Event], color: impl Fn(usize) -> [f32; 4]) {
         let vertices: Vec<_> = events
             .iter()
-            .filter_map(|event| {
+            .enumerate()
+            .filter_map(|(i, event)| {
                 let depth = event.depth_km?;
                 Some(vertex(
                     event.longitude,
                     event.latitude,
                     depth,
                     diameter(event.magnitude),
-                    depth_color(depth),
+                    color(i),
                 ))
             })
             .collect();

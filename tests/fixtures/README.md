@@ -7,6 +7,7 @@ Kaynak: USGS FDSN Event Web Service (`User-Agent: deprem-dedektifi-fixtures/1.0`
 |---|---:|---|---|
 | `turkey_2023_02_06_08.geojson` | 316 | 2026-12-23T15:27:08Z | `e98bc894d50714e441596da222aa22764c086d8328cf48e6f44894e0056241a0` |
 | `turkey_1999_08_17_19.geojson` | 74 | 2026-12-23T15:27:12Z | `92c7dc9cc5071594f92ff9ab518e1b3d82d0bffa67e283c2a4979b4db727ae03` |
+| `turkey_1999_08_12.geojson` | 392 | 2026-12-27 | `a6b01f3bd040613f58e71c9ea67341dfc547207064d8e969100b1f50a3c65fc5` |
 | `world_1960_m6.geojson` | 136 | 2026-12-23T15:27:14Z | `3c850b9bd14954160092d4b4f5fc753373053631558ca794c8b70f0cad29bdb7` |
 | `empty.geojson` | 0 | 2026-12-23T15:27:16Z | `2b1e61ee5d235602124d24a93ff807b37849e3c3bbbf16ef3adb266caa1077c4` |
 | `edge_cases.geojson` | 300 | 2026-12-23T15:27:17Z | `411b4779e6f1506853f98654f12270ff596db3bdc50fed0826b78ff374184772` |
@@ -14,6 +15,7 @@ Kaynak: USGS FDSN Event Web Service (`User-Agent: deprem-dedektifi-fixtures/1.0`
 ## Tam URL'ler
 - `turkey_2023_02_06_08.geojson`: `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=2023-02-06T00:00:00&endtime=2023-02-08T23:59:59&minlatitude=35&maxlatitude=43&minlongitude=25&maxlongitude=46`
 - `turkey_1999_08_17_19.geojson`: `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=1999-08-17T00:00:00&endtime=1999-08-19T23:59:59&minlatitude=35&maxlatitude=43&minlongitude=25&maxlongitude=46`
+- `turkey_1999_08_12.geojson`: `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&eventtype=earthquake&starttime=1999-08-17T00:00:00.000Z&endtime=1999-12-31T23:59:59.999Z&minlatitude=35&maxlatitude=43&minlongitude=25&maxlongitude=46&limit=20000`
 - `world_1960_m6.geojson`: `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=1960-01-01T00:00:00&endtime=1960-12-31T23:59:59&minmagnitude=6`
 - `empty.geojson`: `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=2023-02-06T00:00:00&endtime=2023-02-06T00:01:00&minmagnitude=9.9`
 - `edge_cases.geojson`: `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=2024-06-03T12:00:00&endtime=2024-06-04T12:00:00&limit=300`

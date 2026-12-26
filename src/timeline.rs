@@ -41,7 +41,8 @@ impl Timeline {
         }
     }
 
-    fn bounds(&self) -> (i64, i64) {
+    /// Whole selected range, regardless of the cursor.
+    pub fn bounds(&self) -> (i64, i64) {
         (self.start_day * DAY, (self.end_day + 1) * DAY - 1)
     }
 

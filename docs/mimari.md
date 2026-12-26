@@ -63,6 +63,7 @@ Tek doğruluk kaynağı kullanıcı profilindeki DuckDB dosyasıdır. Analitik s
 ## İş parçacıkları ve ölçüm
 
 - Ağ işçisi indirir ve ayrıştırır. Tek yazıcı işçisi DuckDB işlemlerini yürütür. Analiz işçisi ayrı okuma bağlantısıyla tutarlı kesit alır. Böylece ağ ve uzun sorgu arayüzü bekletmez.
+- Mc, b±σb ve N doğrusal sürede hesaplandığından her karede arayüzde hesaplanır ve hep ekrandaki imlece aittir. Mc hata payı ile ZBZ ve GK analiz işçisinde çalışır.
 - Analiz işçisinde 150–250 ms beklemeyle (debounce) ardışık istekleri birleştir ve eski işleri iptal et. 500 ms p95 hedefi yalnız filtre ve histogram içindir. 250 bin olay için her karede tam ZBZ hesabı yapılmaz.
 - Mc ve b kilitliyken önceden hesaplanan ηⱼ değerlerini ve ebeveynleri önbellekte tut. Sabit başlangıçtan imlece kadar O(N) önek filtresi uygula. η₀ seçimini yalnız bu önekten yap. Bilgi kesiti, başlangıç, filtreler, Mc veya b değişirse önbelleği geçersiz kıl.
 - İşçiler arasında iki dilimlik sınırlı kanal bellek artışını önler. Arayüz son filtre isteğini beklemeden değiştirir, yalnız güncel istek numaralı değişmez sonuçları alır. Hazır olduğunda işçi yeniden çizim ister.
