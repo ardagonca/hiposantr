@@ -11,6 +11,8 @@ Türkiye ve çevresinin deprem geçmişini gerçek derinliğiyle 3B gösteren Wi
 - **Gerçek derinlik:** Depremler yer altındaki konumlarında çizilir, üç eksende de ölçek aynıdır. Renk derinliği, boyut büyüklüğü gösterir.
 - **1900'den başlayan katalog:** 35–43°K, 25–46°D kutusundaki kayıtlar USGS'ten iner ve bilgisayarda DuckDB dosyasında saklanır.
 - **Kesintiye dayanıklı indirme:** Uygulama yarıda kapanırsa indirme kaldığı yerden sürer. İstediğiniz zaman duraklatabilirsiniz.
+- **Güncelleme ve kayıt geçmişi:** Her açılışta ve "Yenile" düğmesiyle yeni ve değişen kayıtlar alınır. Değişen kaydın eski hali silinmez, "Bilgi kesiti" menüsünden kataloğun önceki halleri görülebilir.
+- **Parquet aktarımı:** Seçili bilgi kesiti, başka araçlarda açılabilen Parquet dosyalarına yazılır.
 - **Eksik veri gizlenmez:** Derinliği bilinmeyen depremler sahneye konmaz, sayıları ayrıca yazılır. İnemeyen dilimler hata olarak görünür.
 
 ## Kurulum
@@ -29,7 +31,7 @@ cargo run --release
 
 DuckDB de kaynaktan derlendiği için ilk derleme uzun sürer, 10 dakikayı geçebilir.
 
-İlk açılışta indirme kendiliğinden başlar. Katalog `%LOCALAPPDATA%\Hiposantr\catalog.duckdb` dosyasına yazılır.
+İlk açılışta indirme kendiliğinden başlar. Katalog `%LOCALAPPDATA%\Hiposantr\catalog.duckdb` dosyasına yazılır, Parquet aktarımları da aynı klasöre `katalog-…` adıyla kaydedilir.
 
 ## Kontroller
 
@@ -67,11 +69,9 @@ Ağ ve veritabanı işleri ayrı iş parçacıklarında yürür, arayüz bunlar�
 - [x] **M0:** Pencere ve veri kaynağı kararları
 - [x] **M1:** Gerçek depremlerle 3B sahne
 - [x] **M2:** Kesintiye dayanıklı yerel katalog
-- [ ] **M3:** Katalog güncelleme, kayıt geçmişi ve Parquet aktarımı
+- [x] **M3:** Katalog güncelleme, kayıt geçmişi ve Parquet aktarımı
 - [ ] **M4:** Zaman çizelgesi, deprem seçimi, kıyı çizgileri ve tamlık büyüklüğü (Mc)
 - [ ] **M5:** b-değeri ve deprem kümeleri
-
-M3 tamamlanana kadar katalog, ilk açılış anındaki haliyle kalır. Sonradan olan depremler eklenmez.
 
 ## Geliştirme
 

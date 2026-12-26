@@ -156,22 +156,36 @@ fn decode(
 }
 
 trait Source {
-    fn fetch(&mut self, kind: Kind, window: Window) -> Result<Reply, FetchError>;
+    fn fetch(
+        &mut self,
+        kind: Kind,
+        window: Window,
+        updated_after: Option<i64>,
+    ) -> Result<Reply, FetchError>;
+}
+
+fn url(kind: Kind, window: Window, updated_after: Option<i64>) -> String {
+    let (endpoint, extra) = match kind {
+        Kind::Count => ("count", ""),
+        Kind::Query => ("query", "&limit=20000"),
+    };
+    let updated = updated_after.map_or_else(String::new, |ms| format!("&updatedafter={}", utc(ms)));
+    format!("{}{endpoint}?format=geojson&eventtype=earthquake&starttime={}&endtime={}&minlatitude=35&maxlatitude=43&minlongitude=25&maxlongitude=46{extra}{updated}", ingest::USGS, utc(window.start), utc(window.end))
 }
 
 struct HttpSource {
     agent: ureq::Agent,
 }
 impl Source for HttpSource {
-    fn fetch(&mut self, kind: Kind, window: Window) -> Result<Reply, FetchError> {
-        let (endpoint, extra) = match kind {
-            Kind::Count => ("count", ""),
-            Kind::Query => ("query", "&limit=20000"),
-        };
-        let url = format!("{}{endpoint}?format=geojson&eventtype=earthquake&starttime={}&endtime={}&minlatitude=35&maxlatitude=43&minlongitude=25&maxlongitude=46{extra}", ingest::USGS,utc(window.start),utc(window.end));
+    fn fetch(
+        &mut self,
+        kind: Kind,
+        window: Window,
+        updated_after: Option<i64>,
+    ) -> Result<Reply, FetchError> {
         let response = match self
             .agent
-            .get(&url)
+            .get(&url(kind, window, updated_after))
             .set("User-Agent", "hiposantr/0.1")
             .call()
         {
@@ -186,7 +200,7 @@ impl Source for HttpSource {
 
 // Only this worker performs HTTP and parses responses; the caller owns DuckDB.
 struct Network {
-    tx: mpsc::SyncSender<(Kind, Window)>,
+    tx: mpsc::SyncSender<(Kind, Window, Option<i64>)>,
     rx: mpsc::Receiver<Result<Reply, FetchError>>,
 }
 impl Network {
@@ -199,8 +213,11 @@ impl Network {
                     .timeout(Duration::from_secs(30))
                     .build(),
             };
-            while let Ok((kind, window)) = requests.recv() {
-                if responses.send(source.fetch(kind, window)).is_err() {
+            while let Ok((kind, window, updated_after)) = requests.recv() {
+                if responses
+                    .send(source.fetch(kind, window, updated_after))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -209,9 +226,14 @@ impl Network {
     }
 }
 impl Source for Network {
-    fn fetch(&mut self, kind: Kind, window: Window) -> Result<Reply, FetchError> {
+    fn fetch(
+        &mut self,
+        kind: Kind,
+        window: Window,
+        updated_after: Option<i64>,
+    ) -> Result<Reply, FetchError> {
         self.tx
-            .send((kind, window))
+            .send((kind, window, updated_after))
             .map_err(|err| FetchError::network(err.to_string()))?;
         self.rx
             .recv()
@@ -276,7 +298,7 @@ fn step(
 ) -> duckdb::Result<bool> {
     let window = slice.window;
     store.activate(window)?;
-    match source.fetch(Kind::Count, window) {
+    match source.fetch(Kind::Count, window, slice.updated_after) {
         Ok(Reply::Count(count)) if count > 19_000 => {
             split(
                 store,
@@ -294,7 +316,7 @@ fn step(
             return Ok(false);
         }
     }
-    match source.fetch(Kind::Query, window) {
+    match source.fetch(Kind::Query, window, slice.updated_after) {
         Ok(Reply::Query(batch)) => {
             if batch.raw_count >= 20_000 {
                 split(store, slice, slice.attempts, 0, "USGS sorgu sınırı 20.000")?;
@@ -328,11 +350,17 @@ fn step(
 pub enum Command {
     Pause,
     Resume,
+    Refresh,
+    Cut(Option<i64>),
+    Export,
 }
 
 pub struct Snapshot {
     pub progress: Progress,
     pub events: Option<Vec<ingest::Event>>,
+    pub cut: Option<i64>,
+    pub cuts: Vec<i64>,
+    pub exported: Option<Result<PathBuf, String>>,
 }
 
 pub type Message = Result<Snapshot, String>;
@@ -364,14 +392,17 @@ pub fn start(ctx: &eframe::egui::Context) -> (mpsc::Sender<Command>, mpsc::Recei
     (commands, messages)
 }
 
-fn snapshot(store: &Store, events: bool) -> Result<Snapshot, String> {
+fn snapshot(store: &Store, cut: Option<i64>, events: bool) -> Result<Snapshot, String> {
     Ok(Snapshot {
         progress: store.progress().map_err(|err| err.to_string())?,
         events: if events {
-            Some(store.events().map_err(|err| err.to_string())?)
+            Some(store.events(cut).map_err(|err| err.to_string())?)
         } else {
             None
         },
+        cut,
+        cuts: store.cuts().map_err(|err| err.to_string())?,
+        exported: None,
     })
 }
 
@@ -379,12 +410,20 @@ fn run(
     commands: &mpsc::Receiver<Command>,
     publish: &impl Fn(Message) -> bool,
 ) -> Result<(), String> {
-    let mut store = Store::open(&db_path()?).map_err(|err| err.to_string())?;
+    let path = db_path()?;
+    let mut store = Store::open(&path).map_err(|err| err.to_string())?;
     let now = now_ms();
     store
         .initialize(now, &annual_windows(now))
         .map_err(|err| err.to_string())?;
-    if !publish(Ok(snapshot(&store, true)?)) {
+    let mut cut = None;
+    if !publish(Ok(snapshot(&store, cut, true)?)) {
+        return Ok(());
+    }
+    // The local catalog is already on screen; every start then asks for changes.
+    if store.refresh(now).map_err(|err| err.to_string())?
+        && !publish(Ok(snapshot(&store, cut, false)?))
+    {
         return Ok(());
     }
     let mut source = None;
@@ -400,12 +439,28 @@ fn run(
             .map_or(1000, |slice| (slice.retry_at - now_ms()).clamp(0, 1000));
         match commands.recv_timeout(Duration::from_millis(delay as u64)) {
             Ok(command) => {
+                let mut exported = None;
+                let mut reload = false;
                 match command {
                     Command::Pause => store.pause(),
                     Command::Resume => store.resume(),
+                    Command::Refresh => store.refresh(now_ms()).map(|_| ()),
+                    Command::Cut(selected) => {
+                        cut = selected;
+                        reload = true;
+                        Ok(())
+                    }
+                    Command::Export => {
+                        let now = now_ms();
+                        let dir = path.with_file_name(format!("katalog-{now}"));
+                        exported = Some(store.export(&dir, cut, now).map(|()| dir));
+                        Ok(())
+                    }
                 }
                 .map_err(|err| err.to_string())?;
-                if !publish(Ok(snapshot(&store, false)?)) {
+                let mut message = snapshot(&store, cut, reload)?;
+                message.exported = exported;
+                if !publish(Ok(message)) {
                     break;
                 }
             }
@@ -419,7 +474,7 @@ fn run(
                         now_ms,
                     )
                     .map_err(|err| err.to_string())?;
-                    if !publish(Ok(snapshot(&store, changed)?)) {
+                    if !publish(Ok(snapshot(&store, cut, changed && cut.is_none())?)) {
                         break;
                     }
                 }
@@ -437,18 +492,26 @@ mod tests {
     struct Fake {
         replies: VecDeque<Result<Reply, FetchError>>,
         calls: Vec<(Kind, Window)>,
+        updated_after: Vec<Option<i64>>,
     }
     impl Fake {
         fn new(replies: Vec<Result<Reply, FetchError>>) -> Self {
             Self {
                 replies: replies.into(),
                 calls: Vec::new(),
+                updated_after: Vec::new(),
             }
         }
     }
     impl Source for Fake {
-        fn fetch(&mut self, kind: Kind, window: Window) -> Result<Reply, FetchError> {
+        fn fetch(
+            &mut self,
+            kind: Kind,
+            window: Window,
+            updated_after: Option<i64>,
+        ) -> Result<Reply, FetchError> {
             self.calls.push((kind, window));
+            self.updated_after.push(updated_after);
             self.replies.pop_front().expect("unexpected HTTP request")
         }
     }
@@ -545,7 +608,7 @@ mod tests {
         assert_eq!(store.progress().unwrap().total, 2);
         assert!(!run_step(&mut store, &mut fake, 100));
         assert_eq!(store.progress().unwrap().total, 3);
-        assert!(store.events().unwrap().is_empty());
+        assert!(store.events(None).unwrap().is_empty());
         drop(store);
         clean(&path);
     }
@@ -652,7 +715,7 @@ mod tests {
         drop(store);
         // This is the same first snapshot used by the app, before it creates the network worker.
         let reopened = setup(&path, window);
-        let data = snapshot(&reopened, true).unwrap();
+        let data = snapshot(&reopened, None, true).unwrap();
         let events = data.events.unwrap();
         assert_eq!(events.len(), 316);
         assert_eq!(data.progress.status, "complete");
@@ -683,6 +746,55 @@ mod tests {
         let reopened = Store::open(&path).unwrap();
         assert_eq!(reopened.next().unwrap().unwrap().retry_at, 13000);
         drop(reopened);
+        clean(&path);
+    }
+
+    #[test]
+    fn updates_keep_a_b_a_history_and_repeats_add_nothing() {
+        const DAY: i64 = 86_400_000;
+        let path = temp("history");
+        let mut store = setup(&path, Window { start: 0, end: DAY });
+        // Synthetic record: the depth goes 10 -> 7 -> 10 km while the source time advances.
+        let version = |depth: f64, updated: i64| {
+            let body = serde_json::json!({"type":"FeatureCollection","features":[{"id":"synthetic-aba","properties":{"type":"earthquake","time":5,"updated":updated,"mag":4.0},"geometry":{"type":"Point","coordinates":[37.0,38.0,depth]}}]});
+            decode(Kind::Query, 200, 0, body.to_string().as_bytes())
+        };
+        // An unfinished run must neither restart nor move the cursor.
+        assert!(!store.refresh(2 * DAY).unwrap());
+        let mut fake = Fake::new(vec![count(1), version(10.0, 1)]);
+        assert!(run_step(&mut store, &mut fake, 2 * DAY));
+        assert_eq!(fake.updated_after, [None, None]);
+        for (day, depth, updated, previous_end) in
+            [(3, 7.0, 2, 1), (4, 10.0, 3, 3), (5, 10.0, 3, 4)]
+        {
+            assert!(store.refresh(day * DAY).unwrap());
+            // An interrupted update continues with the same filter after a restart.
+            drop(store);
+            store = Store::open(&path).unwrap();
+            let mut fake = Fake::new(vec![count(1), version(depth, updated)]);
+            assert!(run_step(&mut store, &mut fake, day * DAY));
+            assert_eq!(fake.updated_after, [Some((previous_end - 1) * DAY); 2]);
+            assert_eq!(
+                fake.calls[0].1,
+                Window {
+                    start: 0,
+                    end: day * DAY
+                }
+            );
+        }
+        assert_eq!(store.revision_count(), 3);
+        // The repeated download is complete but adds no cut.
+        assert_eq!(store.cuts().unwrap(), [4 * DAY, 3 * DAY, 2 * DAY]);
+        let depths = [Some(2 * DAY), Some(3 * DAY), Some(4 * DAY), None]
+            .map(|cut| store.events(cut).unwrap()[0].depth_km.unwrap());
+        assert_eq!(depths, [10.0, 7.0, 10.0, 10.0]);
+        assert!(store.events(Some(DAY)).unwrap().is_empty());
+        let window = Window { start: 0, end: DAY };
+        assert!(
+            url(Kind::Count, window, Some(0)).ends_with("&updatedafter=1970-01-01T00:00:00.000Z")
+        );
+        assert!(!url(Kind::Query, window, None).contains("updatedafter"));
+        drop(store);
         clean(&path);
     }
 }

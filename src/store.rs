@@ -2,6 +2,8 @@ use crate::ingest::Event;
 use duckdb::{params, Connection, Result, Transaction};
 use std::{collections::HashMap, path::Path};
 
+const OVERLAP_MS: i64 = 24 * 60 * 60 * 1000;
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS run (
     run_id BIGINT PRIMARY KEY, source VARCHAR NOT NULL, t_ms BIGINT NOT NULL,
@@ -20,6 +22,7 @@ CREATE TABLE IF NOT EXISTS revision (
     lat DOUBLE NOT NULL, lon DOUBLE NOT NULL, depth_km DOUBLE, mag DOUBLE,
     mag_type VARCHAR, status VARCHAR, raw_json VARCHAR NOT NULL
 );
+ALTER TABLE run ADD COLUMN IF NOT EXISTS updated_after_ms BIGINT;
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +56,7 @@ pub struct Slice {
     pub attempts: u32,
     pub consecutive_503: u32,
     pub retry_at: i64,
+    pub updated_after: Option<i64>,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +74,7 @@ pub struct Progress {
 
 pub struct Store {
     conn: Connection,
+    run: i64,
 }
 
 impl Store {
@@ -80,7 +85,8 @@ impl Store {
             "UPDATE slice SET status='pending' WHERE status='active'",
             [],
         )?;
-        Ok(Self { conn })
+        let run = conn.query_row("SELECT COALESCE(MAX(run_id),1) FROM run", [], |r| r.get(0))?;
+        Ok(Self { conn, run })
     }
 
     pub fn initialize(&mut self, end: i64, windows: &[Window]) -> Result<()> {
@@ -96,25 +102,52 @@ impl Store {
             [end],
         )?;
         for window in windows {
-            Self::insert_slice(&tx, *window, 0, 0, None)?;
+            Self::insert_slice(&tx, self.run, *window, 0, 0, None)?;
         }
         tx.commit()
     }
 
+    /// Starts an update run up to `now`. Only a complete run advances the cursor.
+    pub fn refresh(&mut self, now: i64) -> Result<bool> {
+        let (end, status): (i64, String) = self.conn.query_row(
+            "SELECT t_ms,status FROM run WHERE run_id=?",
+            [self.run],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if status != "complete" || now <= end {
+            return Ok(false);
+        }
+        let start = self
+            .conn
+            .query_row("SELECT MIN(start_ms) FROM slice", [], |r| r.get(0))?;
+        let run = self.run + 1;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO run (run_id,source,t_ms,filters,status,updated_after_ms) SELECT ?,source,?,filters,'running',? FROM run WHERE run_id=?",
+            params![run, now, end - OVERLAP_MS, self.run],
+        )?;
+        // Changes are few, so one window is enough; the usual limits still split it.
+        Self::insert_slice(&tx, run, Window { start, end: now }, 0, 0, None)?;
+        tx.commit()?;
+        self.run = run;
+        Ok(true)
+    }
+
     fn insert_slice(
         tx: &Transaction<'_>,
+        run: i64,
         window: Window,
         attempts: u32,
         retry_at: i64,
         error: Option<&str>,
     ) -> Result<()> {
-        tx.execute("INSERT INTO slice (run_id,start_ms,end_ms,status,attempts,retry_at_ms,error) VALUES (1,?,?,'pending',?,?,?)", params![window.start, window.end, attempts, retry_at, error])?;
+        tx.execute("INSERT INTO slice (run_id,start_ms,end_ms,status,attempts,retry_at_ms,error) VALUES (?,?,?,'pending',?,?,?)", params![run, window.start, window.end, attempts, retry_at, error])?;
         Ok(())
     }
 
     pub fn next(&self) -> Result<Option<Slice>> {
-        let mut stmt = self.conn.prepare("SELECT start_ms,end_ms,attempts,consecutive_503,GREATEST(retry_at_ms,(SELECT not_before_ms FROM run)) AS due FROM slice WHERE status='pending' ORDER BY due,start_ms LIMIT 1")?;
-        let mut rows = stmt.query([])?;
+        let mut stmt = self.conn.prepare("SELECT start_ms,end_ms,attempts,consecutive_503,GREATEST(retry_at_ms,not_before_ms) AS due,updated_after_ms FROM slice JOIN run USING (run_id) WHERE run_id=? AND slice.status='pending' ORDER BY due,start_ms LIMIT 1")?;
+        let mut rows = stmt.query([self.run])?;
         rows.next()?
             .map(|r| -> Result<Slice> {
                 Ok(Slice {
@@ -125,6 +158,7 @@ impl Store {
                     attempts: r.get(2)?,
                     consecutive_503: r.get(3)?,
                     retry_at: r.get(4)?,
+                    updated_after: r.get(5)?,
                 })
             })
             .transpose()
@@ -132,8 +166,8 @@ impl Store {
 
     pub fn activate(&self, window: Window) -> Result<()> {
         self.conn.execute(
-            "UPDATE slice SET status='active' WHERE start_ms=? AND end_ms=?",
-            params![window.start, window.end],
+            "UPDATE slice SET status='active' WHERE run_id=? AND start_ms=? AND end_ms=?",
+            params![self.run, window.start, window.end],
         )?;
         Ok(())
     }
@@ -148,15 +182,15 @@ impl Store {
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
-            "DELETE FROM slice WHERE start_ms=? AND end_ms=?",
-            params![slice.window.start, slice.window.end],
+            "DELETE FROM slice WHERE run_id=? AND start_ms=? AND end_ms=?",
+            params![self.run, slice.window.start, slice.window.end],
         )?;
         for child in children {
-            Self::insert_slice(&tx, child, attempts, retry_at, error)?;
+            Self::insert_slice(&tx, self.run, child, attempts, retry_at, error)?;
         }
         tx.execute(
-            "UPDATE run SET not_before_ms=GREATEST(not_before_ms,?)",
-            [retry_at],
+            "UPDATE run SET not_before_ms=GREATEST(not_before_ms,?) WHERE run_id=?",
+            [retry_at, self.run],
         )?;
         tx.commit()
     }
@@ -170,10 +204,10 @@ impl Store {
         error: &str,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
-        tx.execute("UPDATE slice SET status='pending',attempts=?,consecutive_503=?,retry_at_ms=?,error=? WHERE start_ms=? AND end_ms=?", params![attempts,consecutive_503,retry_at,error,slice.window.start,slice.window.end])?;
+        tx.execute("UPDATE slice SET status='pending',attempts=?,consecutive_503=?,retry_at_ms=?,error=? WHERE run_id=? AND start_ms=? AND end_ms=?", params![attempts,consecutive_503,retry_at,error,self.run,slice.window.start,slice.window.end])?;
         tx.execute(
-            "UPDATE run SET not_before_ms=GREATEST(not_before_ms,?)",
-            [retry_at],
+            "UPDATE run SET not_before_ms=GREATEST(not_before_ms,?) WHERE run_id=?",
+            [retry_at, self.run],
         )?;
         tx.commit()
     }
@@ -181,20 +215,26 @@ impl Store {
     pub fn fail(&mut self, slice: &Slice, attempts: u32, retry_at: i64, error: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
-            "UPDATE slice SET status='failed',attempts=?,error=? WHERE start_ms=? AND end_ms=?",
-            params![attempts, error, slice.window.start, slice.window.end],
+            "UPDATE slice SET status='failed',attempts=?,error=? WHERE run_id=? AND start_ms=? AND end_ms=?",
+            params![attempts, error, self.run, slice.window.start, slice.window.end],
         )?;
         tx.execute(
-            "UPDATE run SET status='paused',not_before_ms=GREATEST(not_before_ms,?)",
-            [retry_at],
+            "UPDATE run SET status='paused',not_before_ms=GREATEST(not_before_ms,?) WHERE run_id=?",
+            [retry_at, self.run],
         )?;
         tx.commit()
     }
 
-    fn write_slice(tx: &Transaction<'_>, window: Window, events: &[Event], now: i64) -> Result<()> {
+    fn write_slice(
+        tx: &Transaction<'_>,
+        run: i64,
+        window: Window,
+        events: &[Event],
+        now: i64,
+    ) -> Result<()> {
         tx.query_row(
-            "SELECT start_ms FROM slice WHERE status='active' AND start_ms=? AND end_ms=?",
-            params![window.start, window.end],
+            "SELECT start_ms FROM slice WHERE run_id=? AND status='active' AND start_ms=? AND end_ms=?",
+            params![run, window.start, window.end],
             |row| row.get::<_, i64>(0),
         )?;
         // USGS joins ids with commas itself, so no id contains one.
@@ -236,14 +276,14 @@ impl Store {
         }
         appender.flush()?;
         drop(appender);
-        tx.execute("UPDATE slice SET status='done',row_count=?,committed_ms=?,error=NULL WHERE start_ms=? AND end_ms=?", params![events.len() as i64,now,window.start,window.end])?;
-        tx.execute("UPDATE run SET status='complete' WHERE NOT EXISTS (SELECT 1 FROM slice WHERE status<>'done')", [])?;
+        tx.execute("UPDATE slice SET status='done',row_count=?,committed_ms=?,error=NULL WHERE run_id=? AND start_ms=? AND end_ms=?", params![events.len() as i64,now,run,window.start,window.end])?;
+        tx.execute("UPDATE run SET status='complete' WHERE run_id=? AND NOT EXISTS (SELECT 1 FROM slice WHERE run_id=? AND status<>'done')", [run, run])?;
         Ok(())
     }
 
     pub fn commit(&mut self, window: Window, events: &[Event], now: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
-        Self::write_slice(&tx, window, events, now)?;
+        Self::write_slice(&tx, self.run, window, events, now)?;
         tx.commit()
     }
 
@@ -254,8 +294,8 @@ impl Store {
             [],
         )?;
         tx.execute(
-            "UPDATE run SET status='paused' WHERE status<>'complete'",
-            [],
+            "UPDATE run SET status='paused' WHERE run_id=? AND status<>'complete'",
+            [self.run],
         )?;
         tx.commit()
     }
@@ -264,14 +304,14 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute("UPDATE slice SET status='pending',attempts=0,consecutive_503=0,retry_at_ms=0 WHERE status='failed'", [])?;
         tx.execute(
-            "UPDATE run SET status='running' WHERE status<>'complete'",
-            [],
+            "UPDATE run SET status='running' WHERE run_id=? AND status<>'complete'",
+            [self.run],
         )?;
         tx.commit()
     }
 
     pub fn progress(&self) -> Result<Progress> {
-        self.conn.query_row("SELECT COUNT(*),COUNT(*) FILTER (WHERE status='done'),COUNT(*) FILTER (WHERE status='failed'),COALESCE(SUM(row_count),0)::BIGINT,MAX(committed_ms),(SELECT status FROM run),(SELECT error FROM slice WHERE error IS NOT NULL ORDER BY (status='failed') DESC,retry_at_ms DESC,start_ms LIMIT 1),(SELECT not_before_ms FROM run),COALESCE(MAX(attempts) FILTER (WHERE status<>'done'),0)::BIGINT FROM slice", [], |r| Ok(Progress { total:r.get(0)?, done:r.get(1)?, failed:r.get(2)?, rows:r.get(3)?, last_commit:r.get(4)?, status:r.get(5)?, error:r.get(6)?, retry_at:r.get(7)?, attempts:r.get(8)? }))
+        self.conn.query_row("SELECT COUNT(*),COUNT(*) FILTER (WHERE status='done'),COUNT(*) FILTER (WHERE status='failed'),COALESCE(SUM(row_count),0)::BIGINT,(SELECT MAX(committed_ms) FROM slice),(SELECT status FROM run WHERE run_id=$1),(SELECT error FROM slice WHERE run_id=$1 AND error IS NOT NULL ORDER BY (status='failed') DESC,retry_at_ms DESC,start_ms LIMIT 1),(SELECT not_before_ms FROM run WHERE run_id=$1),COALESCE(MAX(attempts) FILTER (WHERE status<>'done'),0)::BIGINT FROM slice WHERE run_id=$1", [self.run], |r| Ok(Progress { total:r.get(0)?, done:r.get(1)?, failed:r.get(2)?, rows:r.get(3)?, last_commit:r.get(4)?, status:r.get(5)?, error:r.get(6)?, retry_at:r.get(7)?, attempts:r.get(8)? }))
     }
 
     #[cfg(test)]
@@ -281,9 +321,45 @@ impl Store {
             .unwrap()
     }
 
-    pub fn events(&self) -> Result<Vec<Event>> {
-        let mut stmt = self.conn.prepare("SELECT ext_id,lon,lat,depth_km,mag,origin_time_ms,source_updated_ms,mag_type,status,raw_json FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY source,ext_id ORDER BY COALESCE(source_updated_ms,local_recorded_ms) DESC,seq_id DESC) AS rn FROM revision) WHERE rn=1 ORDER BY mag DESC NULLS LAST,ext_id")?;
-        let rows = stmt.query_map([], |r| {
+    /// Knowledge cuts, newest first: the end of each complete run that added revisions.
+    pub fn cuts(&self) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare("SELECT MAX(committed_ms) AS k FROM slice JOIN run USING (run_id) WHERE run.status='complete' GROUP BY run_id HAVING BOOL_OR(committed_ms IN (SELECT local_recorded_ms FROM revision)) ORDER BY k DESC")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    /// Writes the revisions known at `cut` into a new directory that appears only when complete.
+    pub fn export(&mut self, dir: &Path, cut: Option<i64>, now: i64) -> Result<(), String> {
+        let temp = dir.with_extension("tmp");
+        std::fs::create_dir_all(&temp).map_err(|err| err.to_string())?;
+        let result = self
+            .write_parquet(&temp, cut.unwrap_or(now), now)
+            .map_err(|err| err.to_string())
+            .and_then(|()| std::fs::rename(&temp, dir).map_err(|err| err.to_string()));
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(&temp);
+        }
+        result
+    }
+
+    fn write_parquet(&mut self, dir: &Path, cut: i64, now: i64) -> Result<()> {
+        // COPY takes no bound path, so quote it as a SQL string.
+        let file = |name| dir.join(name).to_string_lossy().replace('\'', "''");
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(&format!(
+            "COPY (SELECT * FROM revision WHERE local_recorded_ms<={cut} ORDER BY seq_id) TO '{}' (FORMAT parquet);
+             COPY (SELECT source,filters,{cut}::BIGINT AS cut_ms,{now}::BIGINT AS exported_ms,(SELECT COUNT(*) FROM revision WHERE local_recorded_ms<={cut}) AS revisions,'Geçmiş katalog kaydıdır; deprem tahmini yapmaz.' AS note FROM run WHERE run_id={}) TO '{}' (FORMAT parquet);",
+            file("revision.parquet"),
+            self.run,
+            file("kesit.parquet"),
+        ))?;
+        tx.commit()
+    }
+
+    /// Latest source version of each event among revisions recorded locally up to `cut`.
+    pub fn events(&self, cut: Option<i64>) -> Result<Vec<Event>> {
+        let mut stmt = self.conn.prepare("SELECT ext_id,lon,lat,depth_km,mag,origin_time_ms,source_updated_ms,mag_type,status,raw_json FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY source,ext_id ORDER BY COALESCE(source_updated_ms,local_recorded_ms) DESC,seq_id DESC) AS rn FROM revision WHERE local_recorded_ms<=?) WHERE rn=1 ORDER BY mag DESC NULLS LAST,ext_id")?;
+        let rows = stmt.query_map([cut.unwrap_or(i64::MAX)], |r| {
             Ok(Event {
                 id: r.get(0)?,
                 longitude: r.get(1)?,
@@ -350,7 +426,7 @@ mod tests {
             .unwrap();
         store.activate(SECOND).unwrap();
         let tx = store.conn.transaction().unwrap();
-        Store::write_slice(&tx, SECOND, &events("synthetic-uncommitted", 10), 200).unwrap();
+        Store::write_slice(&tx, 1, SECOND, &events("synthetic-uncommitted", 10), 200).unwrap();
         // The parent kills this process while both revisions and done flag are uncommitted.
         fs::write(path.with_extension("ready"), b"transaction open").unwrap();
         loop {
@@ -386,7 +462,7 @@ mod tests {
         let mut resumed = initialize(&path);
         assert_eq!(
             resumed
-                .events()
+                .events(None)
                 .unwrap()
                 .iter()
                 .map(|e| e.id.as_str())
@@ -413,12 +489,48 @@ mod tests {
         drop(resumed);
         drop(clean);
         let reopened = initialize(&path);
-        assert_eq!(reopened.events().unwrap().len(), 2);
+        assert_eq!(reopened.events(None).unwrap().len(), 2);
         assert!(reopened.next().unwrap().is_none());
         drop(reopened);
         for file in [path, clean_path, marker] {
             fs::remove_file(file).unwrap();
         }
         fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn parquet_copy_reads_back_the_same_revisions_up_to_the_cut() {
+        // The quote checks path escaping.
+        let dir =
+            std::env::temp_dir().join(format!("hiposantr-m3-d'export-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut store = initialize(&dir.join("catalog.duckdb"));
+        for (window, id, time, now) in [
+            (FIRST, "synthetic-1", 1, 100),
+            (SECOND, "synthetic-2", 10, 200),
+        ] {
+            store.activate(window).unwrap();
+            store.commit(window, &events(id, time), now).unwrap();
+        }
+        for (name, cut, expected) in [("all", None, 2), ("cut", Some(100), 1)] {
+            let out = dir.join(name);
+            store.export(&out, cut, 300).unwrap();
+            assert!(!out.with_extension("tmp").exists());
+            let file = |f| out.join(f).to_string_lossy().replace('\'', "''");
+            let k = cut.unwrap_or(300);
+            let (rows, differences, info): (i64, i64, bool) = store.conn.query_row(&format!(
+                "WITH p AS (SELECT * FROM read_parquet('{0}')), r AS (SELECT * FROM revision WHERE local_recorded_ms<={k})
+                 SELECT (SELECT COUNT(*) FROM p),
+                        (SELECT COUNT(*) FROM ((FROM p EXCEPT ALL FROM r) UNION ALL (FROM r EXCEPT ALL FROM p))),
+                        (SELECT cut_ms={k} AND revisions={expected} FROM read_parquet('{1}'))",
+                file("revision.parquet"), file("kesit.parquet")
+            ), [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            assert_eq!((rows, differences, info), (expected, 0, true));
+        }
+        // A failed export leaves neither a partial copy nor its temporary directory.
+        assert!(store.export(&dir.join("all"), None, 300).is_err());
+        assert!(!dir.join("all.tmp").exists());
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

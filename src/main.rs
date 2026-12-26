@@ -28,6 +28,9 @@ struct App {
     commands: mpsc::Sender<catalog::Command>,
     messages: mpsc::Receiver<catalog::Message>,
     progress: Option<store::Progress>,
+    cut: Option<i64>,
+    cuts: Vec<i64>,
+    exported: Option<Result<std::path::PathBuf, String>>,
     error: Option<String>,
     events: Vec<ingest::Event>,
     scene: scene::Scene,
@@ -45,6 +48,9 @@ impl App {
             commands,
             messages,
             progress: None,
+            cut: None,
+            cuts: Vec::new(),
+            exported: None,
             error: None,
             events: Vec::new(),
             scene: scene::Scene::new(state),
@@ -59,6 +65,11 @@ impl App {
             Ok(Ok(snapshot)) => {
                 ctx.request_repaint();
                 self.progress = Some(snapshot.progress);
+                self.cut = snapshot.cut;
+                self.cuts = snapshot.cuts;
+                if snapshot.exported.is_some() {
+                    self.exported = snapshot.exported;
+                }
                 if let Some(events) = snapshot.events {
                     self.scene.set_events(&events);
                     self.home = scene::Camera::frame(&events);
@@ -112,6 +123,44 @@ impl eframe::App for App {
                         let _ = self.commands.send(catalog::Command::Resume);
                     }
                 });
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(progress.status == "complete", egui::Button::new("Yenile"))
+                        .clicked()
+                    {
+                        let _ = self.commands.send(catalog::Command::Refresh);
+                    }
+                    let name = |cut: Option<i64>| cut.map_or_else(|| "Son".into(), catalog::utc);
+                    let mut selected = self.cut;
+                    egui::ComboBox::from_label("Bilgi kesiti")
+                        .width(200.0)
+                        .selected_text(name(selected))
+                        .show_ui(ui, |ui| {
+                            for cut in
+                                std::iter::once(None).chain(self.cuts.iter().copied().map(Some))
+                            {
+                                ui.selectable_value(&mut selected, cut, name(cut));
+                            }
+                        });
+                    if selected != self.cut {
+                        let _ = self.commands.send(catalog::Command::Cut(selected));
+                    }
+                    if ui.button("Parquet aktar").clicked() {
+                        let _ = self.commands.send(catalog::Command::Export);
+                    }
+                });
+                match &self.exported {
+                    Some(Ok(dir)) => {
+                        ui.label(format!("Aktarıldı: {}", dir.display()));
+                    }
+                    Some(Err(error)) => {
+                        ui.colored_label(
+                            egui::Color32::LIGHT_RED,
+                            format!("Aktarım hatası: {error}"),
+                        );
+                    }
+                    None => {}
+                }
                 if wait_ms > 0 && progress.status == "running" {
                     ui.label(format!(
                         "Yeniden deneme: {} sn · Deneme: {}",
