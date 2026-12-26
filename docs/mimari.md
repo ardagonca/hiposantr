@@ -57,7 +57,7 @@ Tek doğruluk kaynağı kullanıcı profilindeki DuckDB dosyasıdır. Analitik s
 - Tek dörtgeni örnekleyerek dairesel noktalar çiz. Örnek başına konum, derinlik, zaman ve seçim dizini taşı. Zamanı tam sayı gün ve gün içi milisaniye olarak ayır, 1900’den beri geçen süre hassasiyet kaybetmez.
 - Odak çevresinde döndürme, kaydırma ve tekerlekle yakınlaştırma kullan. Yüzeyi saydam çizgi ağı olarak çiz. Böylece yandan bakışta yeraltı görünür kalır.
 - Derinlik aralığı ve oynatma penceresini GPU’da aynı filtreyle uygula. Oynat, duraklat, hız ve sürükleme zaman sınırlarını değiştirirken analiz işçisine yeni pencereyi iletir. Eski analiz katmanını gizle, yalnız eşleşen kesit ve imlecin kümelerini, Mc ve b değerlerini birlikte göster. Her karede veri yüklemek gerekmez.
-- Tıklamada R32Uint hedefinin tek pikselini asenkron oku. Sıfır boşluk, diğer değerler en öndeki görünür olayın dizinidir. Sahne sürümü değişmişse sonucu at.
+- Tıklamada görünür olayları CPU’da aynı kamera dönüşümüyle ekrana izdüşür, imlecin altındaki en öndeki olayı seç. Yalnız tıklamada çalıştığı için GPU kimlik hedefi ve asenkron okuma gerekmez.
 - [Natural Earth kıyıları](https://www.naturalearthdata.com/about/terms-of-use/) kamu malıdır. [GEM aktif faylarını](https://github.com/GEMScienceTools/gem-global-active-faults) ayrı CC BY-SA 4.0 katmanı olarak atıf ve değişiklik kaydıyla sakla. İkisini de çevrimdışı yüzey çizgileri olarak kullan, fay düzlemi çıkarma.
 
 ## İş parçacıkları ve ölçüm

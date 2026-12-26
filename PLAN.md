@@ -55,7 +55,7 @@ Her aşama tek başına çalışır bir sürüm bırakır. Aşağıdaki önerile
 - Kabul için A→B→A geçmişini üç kesitte göster. Tekrar indirme satır eklememeli. Parquet kopyası geri okunmalı.
 
 ### M4 — Zaman çizelgesi ve tamlık
-- M3’e bağlı. Codex seçim, oynatma ve Mc hesabını ekler, derinliği sabit atanmış depremleri sahnede soluk çizer. Gemini kıyı katmanının atfını denetler.
+- M3’e bağlı. Codex seçim, oynatma ve Mc hesabını ekler, seçilen depremde derinliğin sabit atanmış olabileceğini belirtir (USGS bunu bildirmediğinden soluk çizim yapılmaz). Mc hücrelere bölünmeden, bütün kutu ve başlangıçtan imlece kadar olan süre için hesaplanır. Gemini kıyı katmanının atfını denetler.
 - Kabul için aynı bilgi kesitinde geri sarınca aynı olaylar ve Mc dönmeli. 29, 30, 49 ve 50 olay sınırlarını, eksik derinliği ve sentetik Mc hata hedefini sına.
 
 ### M5 — Dinamik kümeler ve b-değeri
@@ -87,5 +87,5 @@ Her aşama tek başına çalışır bir sürüm bırakır. Aşağıdaki önerile
 ## Açık sorular
 
 - AFAD hangi aşamada eklenecek, kullanım izni nasıl netleşecek? Eşleştirmede zaman, uzaklık ve büyüklük toleransları ne olacak, çakışmada hangi kaynağın değeri gösterilecek?
-- M4 öncesi: USGS GeoJSON yanıtında derinliğin sabit atandığını söyleyen alan yok. Yalnız derinlik değerine (ör. tam 10 km) bakmak gerçek 10 km’lik depremleri de soluklaştırır. Hangi kural kullanılacak?
-- M4 öncesi hücre boyu ve pencere süresi, M5 öncesi η₀ çukurunun sayısal seçim kuralı ve ETAS üretim parametreleri hangi dayanakla seçilecek? Eksik kararları uygulamadan önce sor.
+- Mc’nin hata payı hangi yöntemle hesaplanacak? Şartnamede yöntem yok, ekranda hesaplanmadığı yazıyor.
+- M5 öncesi η₀ çukurunun sayısal seçim kuralı ve ETAS üretim parametreleri hangi dayanakla seçilecek? Eksik kararları uygulamadan önce sor.

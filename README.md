@@ -12,6 +12,9 @@ Türkiye ve çevresinin deprem geçmişini gerçek derinliğiyle 3B gösteren Wi
 - **1900'den başlayan katalog:** 35–43°K, 25–46°D kutusundaki kayıtlar USGS'ten iner ve bilgisayarda DuckDB dosyasında saklanır.
 - **Kesintiye dayanıklı indirme:** Uygulama yarıda kapanırsa indirme kaldığı yerden sürer. İstediğiniz zaman duraklatabilirsiniz.
 - **Güncelleme ve kayıt geçmişi:** Her açılışta ve "Yenile" düğmesiyle yeni ve değişen kayıtlar alınır. Değişen kaydın eski hali silinmez, "Bilgi kesiti" menüsünden kataloğun önceki halleri görülebilir.
+- **Zaman çizelgesi:** Seçilen tarih aralığı ileri oynatılır veya imleçle geri sarılır. M6,5 ve üzeri depremler çubukta işaretlidir.
+- **Deprem seçimi:** Tıklanan depremin ayrıntıları ve kayıt geçmişi görünür.
+- **Tamlık büyüklüğü (Mc):** Kataloğun hangi büyüklükten itibaren eksiksiz sayılabileceği, seçilen büyüklük türü ve imlece kadar olan süre için hesaplanır. Veri azsa "yetersiz veri" yazar.
 - **Parquet aktarımı:** Seçili bilgi kesiti, başka araçlarda açılabilen Parquet dosyalarına yazılır.
 - **Eksik veri gizlenmez:** Derinliği bilinmeyen depremler sahneye konmaz, sayıları ayrıca yazılır. İnemeyen dilimler hata olarak görünür.
 
@@ -42,6 +45,8 @@ DuckDB de kaynaktan derlendiği için ilk derleme uzun sürer, 10 dakikayı geç
 | Yakınlaştır | Tekerlek | `+` / `-` |
 | Üstten / yandan bakış | | `T` / `Y` |
 | Görünümü sıfırla | | `R` |
+| Deprem seç / seçimi temizle | Tıkla / boşluğa tıkla | – / `Esc` |
+| Oynat / durdur | "Oynat" düğmesi | Boşluk |
 
 ## Nasıl çalışıyor
 
@@ -62,7 +67,9 @@ Ağ ve veritabanı işleri ayrı iş parçacıklarında yürür, arayüz bunlar�
 | [`src/catalog.rs`](src/catalog.rs) | İndirme akışı, dilim bölme, yeniden deneme |
 | [`src/ingest.rs`](src/ingest.rs) | GeoJSON ayrıştırma ve doğrulama |
 | [`src/store.rs`](src/store.rs) | DuckDB tabloları ve transaction'lar |
-| [`src/scene.rs`](src/scene.rs) | Koordinat dönüşümü, kamera, GPU çizimi |
+| [`src/scene.rs`](src/scene.rs) | Koordinat dönüşümü, kamera, deprem seçimi, GPU çizimi |
+| [`src/timeline.rs`](src/timeline.rs) | Zaman aralığı ve oynatma |
+| [`src/mine.rs`](src/mine.rs) | Tamlık büyüklüğü (Mc) |
 
 ## Yol haritası
 
@@ -70,7 +77,7 @@ Ağ ve veritabanı işleri ayrı iş parçacıklarında yürür, arayüz bunlar�
 - [x] **M1:** Gerçek depremlerle 3B sahne
 - [x] **M2:** Kesintiye dayanıklı yerel katalog
 - [x] **M3:** Katalog güncelleme, kayıt geçmişi ve Parquet aktarımı
-- [ ] **M4:** Zaman çizelgesi, deprem seçimi, kıyı çizgileri ve tamlık büyüklüğü (Mc)
+- [x] **M4:** Zaman çizelgesi, deprem seçimi, kıyı çizgileri ve tamlık büyüklüğü (Mc)
 - [ ] **M5:** b-değeri ve deprem kümeleri
 
 ## Geliştirme
@@ -87,4 +94,4 @@ Ayrıntılı belgeler: [uygulama planı](PLAN.md), [mimari](docs/mimari.md), [an
 
 ## Veri kaynağı
 
-Deprem verileri [USGS FDSN Event Web Service](https://earthquake.usgs.gov/fdsnws/event/1/) üzerinden alınır. Küçük depremlerin kaydı döneme göre değişir, eski yıllarda az deprem görünmesi az deprem olduğu anlamına gelmez.
+Deprem verileri [USGS FDSN Event Web Service](https://earthquake.usgs.gov/fdsnws/event/1/) üzerinden alınır. Kıyı çizgileri [Natural Earth](https://www.naturalearthdata.com/) verisidir (kamu malı, [ayrıntılar](assets/README.md)). Küçük depremlerin kaydı döneme göre değişir, eski yıllarda az deprem görünmesi az deprem olduğu anlamına gelmez.

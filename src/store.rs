@@ -72,6 +72,21 @@ pub struct Progress {
     pub attempts: i64,
 }
 
+fn event(r: &duckdb::Row<'_>) -> Result<Event> {
+    Ok(Event {
+        id: r.get(0)?,
+        longitude: r.get(1)?,
+        latitude: r.get(2)?,
+        depth_km: r.get(3)?,
+        magnitude: r.get(4)?,
+        origin_time_ms: r.get(5)?,
+        source_updated_ms: r.get(6)?,
+        mag_type: r.get(7)?,
+        status: r.get(8)?,
+        raw_json: r.get(9)?,
+    })
+}
+
 pub struct Store {
     conn: Connection,
     run: i64,
@@ -358,20 +373,16 @@ impl Store {
 
     /// Latest source version of each event among revisions recorded locally up to `cut`.
     pub fn events(&self, cut: Option<i64>) -> Result<Vec<Event>> {
-        let mut stmt = self.conn.prepare("SELECT ext_id,lon,lat,depth_km,mag,origin_time_ms,source_updated_ms,mag_type,status,raw_json FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY source,ext_id ORDER BY COALESCE(source_updated_ms,local_recorded_ms) DESC,seq_id DESC) AS rn FROM revision WHERE local_recorded_ms<=?) WHERE rn=1 ORDER BY mag DESC NULLS LAST,ext_id")?;
-        let rows = stmt.query_map([cut.unwrap_or(i64::MAX)], |r| {
-            Ok(Event {
-                id: r.get(0)?,
-                longitude: r.get(1)?,
-                latitude: r.get(2)?,
-                depth_km: r.get(3)?,
-                magnitude: r.get(4)?,
-                origin_time_ms: r.get(5)?,
-                source_updated_ms: r.get(6)?,
-                mag_type: r.get(7)?,
-                status: r.get(8)?,
-                raw_json: r.get(9)?,
-            })
+        let mut stmt = self.conn.prepare("SELECT ext_id,lon,lat,depth_km,mag,origin_time_ms,source_updated_ms,mag_type,status,raw_json FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY source,ext_id ORDER BY COALESCE(source_updated_ms,local_recorded_ms) DESC,seq_id DESC) AS rn FROM revision WHERE local_recorded_ms<=?) WHERE rn=1 ORDER BY origin_time_ms,ext_id")?;
+        let rows = stmt.query_map([cut.unwrap_or(i64::MAX)], event)?;
+        rows.collect()
+    }
+
+    /// Every stored revision of one event up to `cut`, oldest first, with its local record time.
+    pub fn history(&self, id: &str, cut: Option<i64>) -> Result<Vec<(i64, Event)>> {
+        let mut stmt = self.conn.prepare("SELECT ext_id,lon,lat,depth_km,mag,origin_time_ms,source_updated_ms,mag_type,status,raw_json,local_recorded_ms FROM revision WHERE ext_id=? AND local_recorded_ms<=? ORDER BY seq_id")?;
+        let rows = stmt.query_map(params![id, cut.unwrap_or(i64::MAX)], |r| {
+            Ok((r.get(10)?, event(r)?))
         })?;
         rows.collect()
     }

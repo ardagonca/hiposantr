@@ -2,8 +2,10 @@
 
 mod catalog;
 mod ingest;
+mod mine;
 mod scene;
 mod store;
+mod timeline;
 
 use eframe::egui;
 use std::sync::mpsc;
@@ -32,7 +34,12 @@ struct App {
     cuts: Vec<i64>,
     exported: Option<Result<std::path::PathBuf, String>>,
     error: Option<String>,
+    /// Sorted by origin time.
     events: Vec<ingest::Event>,
+    timeline: timeline::Timeline,
+    selected: Option<usize>,
+    history: Option<catalog::History>,
+    mag_type: String,
     scene: scene::Scene,
     camera: scene::Camera,
     home: scene::Camera,
@@ -53,6 +60,10 @@ impl App {
             exported: None,
             error: None,
             events: Vec::new(),
+            timeline: timeline::Timeline::new(catalog::now_ms()),
+            selected: None,
+            history: None,
+            mag_type: String::new(),
             scene: scene::Scene::new(state),
             camera: scene::Camera::default(),
             home: scene::Camera::default(),
@@ -70,13 +81,23 @@ impl App {
                 if snapshot.exported.is_some() {
                     self.exported = snapshot.exported;
                 }
+                if snapshot.history.is_some() {
+                    self.history = snapshot.history;
+                }
                 if let Some(events) = snapshot.events {
+                    let id = self.selected.map(|i| self.events[i].id.clone());
                     self.scene.set_events(&events);
                     self.home = scene::Camera::frame(&events);
                     if self.auto_frame {
                         self.camera = self.home;
                     }
                     self.events = events;
+                    let types = self.type_counts();
+                    if !types.iter().any(|(name, _)| *name == self.mag_type) {
+                        let most = types.into_iter().max_by_key(|(_, count)| *count);
+                        self.mag_type = most.map(|(name, _)| name).unwrap_or_default();
+                    }
+                    self.select(id.and_then(|id| self.events.iter().position(|e| e.id == id)));
                 }
             }
             Ok(Err(err)) => self.error = Some(err),
@@ -87,9 +108,158 @@ impl App {
         }
     }
 }
+
+impl App {
+    fn select(&mut self, selected: Option<usize>) {
+        self.selected = selected;
+        self.history = None;
+        if let Some(i) = selected {
+            let id = self.events[i].id.clone();
+            let _ = self.commands.send(catalog::Command::History(id));
+        }
+    }
+
+    /// Magnitude types as the source names them, ignoring case only. Types are never converted.
+    fn type_counts(&self) -> std::collections::BTreeMap<String, usize> {
+        let mut counts = std::collections::BTreeMap::new();
+        for name in self.events.iter().filter_map(|e| e.mag_type.as_deref()) {
+            *counts.entry(name.to_lowercase()).or_insert(0) += 1;
+        }
+        counts
+    }
+
+    fn selection_panel(&self, ui: &mut egui::Ui) {
+        ui.heading("Seçili deprem");
+        let Some(event) = self.selected.map(|i| &self.events[i]) else {
+            ui.label("Sahnede bir depreme tıklayın.");
+            return;
+        };
+        let depth = |event: &ingest::Event| {
+            event
+                .depth_km
+                .map_or_else(|| "bilinmiyor".into(), |d| format!("{d} km"))
+        };
+        let magnitude = |event: &ingest::Event| {
+            event.magnitude.map_or_else(
+                || "M bilinmiyor".into(),
+                |m| format!("M{m} ({})", event.mag_type.as_deref().unwrap_or("türü yok")),
+            )
+        };
+        ui.strong(magnitude(event));
+        ui.label(format!("{} UTC", &catalog::utc(event.origin_time_ms)[..19]));
+        ui.label(format!("{:.4}°K, {:.4}°D", event.latitude, event.longitude));
+        ui.label(format!("Derinlik: {}", depth(event)));
+        ui.small("USGS verisi derinliğin sabit atanıp atanmadığını belirtmez, bu değer sabit atanmış olabilir.");
+        ui.hyperlink_to(
+            format!("USGS · {}", event.id),
+            format!(
+                "https://earthquake.usgs.gov/earthquakes/eventpage/{}",
+                event.id
+            ),
+        );
+        match &self.history {
+            Some((id, rows)) if *id == event.id => {
+                ui.label(format!("Kayıt geçmişi: {} sürüm", rows.len()));
+                for (recorded, old) in rows {
+                    ui.small(format!(
+                        "{} · {} · {}",
+                        &catalog::utc(*recorded)[..10],
+                        magnitude(old),
+                        depth(old)
+                    ));
+                }
+            }
+            _ => {
+                ui.label("Kayıt geçmişi yükleniyor…");
+            }
+        }
+    }
+
+    fn completeness_panel(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>) {
+        ui.heading("Tamlık büyüklüğü (Mc)");
+        let types = self.type_counts();
+        egui::ComboBox::from_label("Büyüklük türü")
+            .selected_text(&self.mag_type)
+            .show_ui(ui, |ui| {
+                for (name, count) in types {
+                    let text = format!("{name} ({count})");
+                    ui.selectable_value(&mut self.mag_type, name, text);
+                }
+            });
+        // shortcut: recomputed on every repaint, move to the M5 analysis worker for larger catalogs.
+        let total = range.len();
+        let result = mine::completeness(
+            self.events[range]
+                .iter()
+                .filter(|e| {
+                    let name = e.mag_type.as_deref();
+                    name.is_some_and(|name| name.eq_ignore_ascii_case(&self.mag_type))
+                })
+                .filter_map(|e| e.magnitude),
+        );
+        ui.label(format!(
+            "N: {} · Türü farklı veya bilinmeyen: {}",
+            result.n,
+            total - result.n
+        ));
+        let mut line = None;
+        match result.mc {
+            mine::Mc::Insufficient => ui.strong("yetersiz veri"),
+            mine::Mc::Unstable => ui.strong("belirsiz (b kararlı değil)"),
+            mine::Mc::Value { mc, method } => {
+                line = Some(mc);
+                ui.strong(format!("Mc = {mc:.1} · {method}"))
+            }
+        };
+        if let (Some((&low, _)), Some((&high, _))) =
+            (result.bins.first_key_value(), result.bins.last_key_value())
+        {
+            let size = egui::vec2(ui.available_width(), 70.0);
+            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let width = rect.width() / (high - low + 1) as f32;
+            let peak = *result.bins.values().max().unwrap_or(&1) as f32;
+            let left = |bin: f32| rect.left() + (bin - low as f32) * width;
+            for (&bin, &count) in &result.bins {
+                let height = (rect.height() * count as f32 / peak).max(1.0);
+                let bar = egui::Rect::from_min_max(
+                    egui::pos2(left(bin as f32), rect.bottom() - height),
+                    egui::pos2(left(bin as f32) + (width - 1.0).max(1.0), rect.bottom()),
+                );
+                ui.painter()
+                    .rect_filled(bar, 0.0, egui::Color32::from_rgb(0x56, 0xB4, 0xE9));
+            }
+            if let Some(mc) = line {
+                let x = left(mc as f32 * 10.0);
+                let stroke = egui::Stroke::new(1.5_f32, timeline::MARK);
+                ui.painter().vline(x, rect.y_range(), stroke);
+            }
+            if let Some(at) = response.hover_pos() {
+                let bin = low + ((at.x - rect.left()) / width) as i32;
+                let count = result.bins.get(&bin).copied().unwrap_or(0);
+                response.on_hover_text(format!("M{:.1}: {count} deprem", f64::from(bin) / 10.0));
+            }
+            ui.small(format!(
+                "M{:.1} – M{:.1} · sarı çizgi Mc",
+                f64::from(low) / 10.0,
+                f64::from(high) / 10.0
+            ));
+        }
+        ui.small("Bütün kutu ve başlangıçtan imlece kadar olan süre için. Uzun aralıklarda yanıltabilir, çünkü eski yıllarda küçük depremlerin çoğu kaydedilmemiştir. Mc için hata payı hesaplanmıyor.");
+    }
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll_catalog(ctx);
+        if !ctx.wants_keyboard_input() {
+            let pressed = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+            if pressed(egui::Key::Space) {
+                self.timeline.toggle();
+            }
+            if pressed(egui::Key::Escape) {
+                self.select(None);
+            }
+        }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.heading("Hiposantr");
             ui.label("Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.");
@@ -178,33 +348,20 @@ impl eframe::App for App {
                         format!("{} başarısız dilim · {error}", progress.failed),
                     );
                 }
-                if self.events.is_empty() && progress.status == "complete" {
+                let visible = &self.events[timeline::range(&self.events, self.timeline.window())];
+                if visible.is_empty() && progress.status == "complete" {
                     ui.label("Bu aralıkta eşleşen deprem yok.");
                 }
-                let missing = self
-                    .events
+                let missing = visible
                     .iter()
                     .filter(|event| event.depth_km.is_none())
                     .count();
                 ui.label(format!(
-                    "{} deprem · Derinliği eksik: {}",
+                    "{} / {} deprem · Derinliği eksik: {}",
+                    visible.len(),
                     self.events.len(),
                     missing
                 ));
-                for event in self
-                    .events
-                    .iter()
-                    .filter(|event| event.magnitude.is_some())
-                    .take(2)
-                {
-                    let depth = event
-                        .depth_km
-                        .map_or_else(|| "bilinmiyor".into(), |d| format!("{d} km"));
-                    ui.label(format!(
-                        "{} · {:.4}°K, {:.4}°D · Derinlik: {}",
-                        event.id, event.latitude, event.longitude, depth
-                    ));
-                }
             } else if self.error.is_none() {
                 ui.spinner();
                 ui.label("Yerel katalog açılıyor…");
@@ -231,9 +388,22 @@ impl eframe::App for App {
                 }
                 ui.label("İşaretçi boyu simgeseldir · M bilinmiyorsa küçük nokta");
             });
-            ui.label("Sol sürükle: döndür · Sağ/orta sürükle veya WASD: kaydır · Tekerlek/+/-: yakınlaştır · R: sıfırla · T/Y: üstten/yandan");
-            ui.label("WGS84 · Derinlik gerçek ölçekte, kaynak düşey referansı doğrulanmamıştır.");
+            ui.label("Sol sürükle: döndür · Sağ/orta sürükle veya WASD: kaydır · Tekerlek/+/-: yakınlaştır · R: sıfırla · T/Y: üstten/yandan · Tıkla: seç · Boşluk: oynat · Esc: seçimi temizle");
+            ui.label("WGS84 · Derinlik gerçek ölçekte, kaynak düşey referansı doğrulanmamıştır. Kıyılar: Natural Earth.");
         });
+        egui::TopBottomPanel::bottom("timeline")
+            .show(ctx, |ui| self.timeline.show(ui, &self.events));
+        let window = self.timeline.window();
+        let range = timeline::range(&self.events, window);
+        egui::SidePanel::right("analysis")
+            .default_width(270.0)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    self.selection_panel(ui);
+                    ui.separator();
+                    self.completeness_panel(ui, range.clone());
+                });
+            });
         egui::CentralPanel::default().show(ctx, |ui| {
             let area = ui.available_rect_before_wrap();
             if area.width() > 1.0 && area.height() > 1.0 {
@@ -241,7 +411,26 @@ impl eframe::App for App {
                 if self.camera.interact(&response, self.home) {
                     self.auto_frame = false;
                 }
-                self.scene.draw(ui, area, self.camera);
+                if response.clicked() {
+                    if let Some(at) = response.interact_pointer_pos() {
+                        let hit = scene::pick(&self.events[range.clone()], self.camera, area, at);
+                        self.select(hit.map(|i| i + range.start));
+                    }
+                }
+                self.scene.draw(ui, area, self.camera, window);
+                if let Some(event) = self
+                    .selected
+                    .filter(|i| range.contains(i))
+                    .map(|i| &self.events[i])
+                {
+                    if let Some((at, _)) = self.camera.project(event, area) {
+                        ui.painter().with_clip_rect(area).circle_stroke(
+                            at,
+                            scene::diameter(event.magnitude) / 2.0 + 4.0,
+                            egui::Stroke::new(2.0_f32, timeline::MARK),
+                        );
+                    }
+                }
             }
         });
     }

@@ -353,7 +353,10 @@ pub enum Command {
     Refresh,
     Cut(Option<i64>),
     Export,
+    History(String),
 }
+
+pub type History = (String, Vec<(i64, ingest::Event)>);
 
 pub struct Snapshot {
     pub progress: Progress,
@@ -361,6 +364,7 @@ pub struct Snapshot {
     pub cut: Option<i64>,
     pub cuts: Vec<i64>,
     pub exported: Option<Result<PathBuf, String>>,
+    pub history: Option<History>,
 }
 
 pub type Message = Result<Snapshot, String>;
@@ -403,6 +407,7 @@ fn snapshot(store: &Store, cut: Option<i64>, events: bool) -> Result<Snapshot, S
         cut,
         cuts: store.cuts().map_err(|err| err.to_string())?,
         exported: None,
+        history: None,
     })
 }
 
@@ -440,6 +445,7 @@ fn run(
         match commands.recv_timeout(Duration::from_millis(delay as u64)) {
             Ok(command) => {
                 let mut exported = None;
+                let mut history = None;
                 let mut reload = false;
                 match command {
                     Command::Pause => store.pause(),
@@ -450,6 +456,9 @@ fn run(
                         reload = true;
                         Ok(())
                     }
+                    Command::History(id) => store.history(&id, cut).map(|rows| {
+                        history = Some((id, rows));
+                    }),
                     Command::Export => {
                         let now = now_ms();
                         let dir = path.with_file_name(format!("katalog-{now}"));
@@ -460,6 +469,7 @@ fn run(
                 .map_err(|err| err.to_string())?;
                 let mut message = snapshot(&store, cut, reload)?;
                 message.exported = exported;
+                message.history = history;
                 if !publish(Ok(message)) {
                     break;
                 }
@@ -789,6 +799,14 @@ mod tests {
             .map(|cut| store.events(cut).unwrap()[0].depth_km.unwrap());
         assert_eq!(depths, [10.0, 7.0, 10.0, 10.0]);
         assert!(store.events(Some(DAY)).unwrap().is_empty());
+        let history = |cut| {
+            let rows = store.history("synthetic-aba", cut).unwrap();
+            rows.iter()
+                .map(|(recorded, event)| (recorded / DAY, event.depth_km.unwrap()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(history(None), [(2, 10.0), (3, 7.0), (4, 10.0)]);
+        assert_eq!(history(Some(3 * DAY)), [(2, 10.0), (3, 7.0)]);
         let window = Window { start: 0, end: DAY };
         assert!(
             url(Kind::Count, window, Some(0)).ends_with("&updatedafter=1970-01-01T00:00:00.000Z")

@@ -83,6 +83,39 @@ fn grid() -> Vec<Vertex> {
     lines
 }
 
+/// Natural Earth 1:50m coastline, clipped to the catalog box (assets/README.md).
+fn coast() -> Vec<Vertex> {
+    let lines: Vec<Vec<[f64; 2]>> =
+        serde_json::from_str(include_str!("../assets/coast.json")).expect("embedded coastline");
+    let color = [0.42, 0.49, 0.58, 1.0];
+    lines
+        .iter()
+        .flat_map(|line| line.windows(2).flatten())
+        .map(|[lon, lat]| vertex(*lon, *lat, 0.0, 0.0, color))
+        .collect()
+}
+
+/// Front-most event drawn under the pointer, or else the nearest one within a few points.
+pub fn pick(events: &[Event], camera: Camera, area: egui::Rect, at: egui::Pos2) -> Option<usize> {
+    let mut best: Option<((bool, f32), usize)> = None;
+    for (i, event) in events.iter().enumerate() {
+        let Some((position, depth)) = camera.project(event, area) else {
+            continue;
+        };
+        let distance = position.distance(at);
+        let missed = distance > diameter(event.magnitude) / 2.0;
+        if missed && distance > 6.0 {
+            continue;
+        }
+        let rank = (missed, if missed { distance } else { depth });
+        // Later instances are drawn over earlier ones at equal depth.
+        if best.is_none_or(|(other, _)| rank <= other) {
+            best = Some((rank, i));
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
 struct Geometry {
     buffer: wgpu::Buffer,
     count: u32,
@@ -90,6 +123,7 @@ struct Geometry {
 
 struct PendingGeometry {
     geometry: Geometry,
+    times: Vec<i64>,
     vertices: Vec<Vertex>,
     written: usize,
 }
@@ -223,6 +257,16 @@ impl Camera {
         *self != before
     }
 
+    /// Screen position and depth of an event, matching the shader; None without a depth.
+    pub fn project(self, event: &Event, area: egui::Rect) -> Option<(egui::Pos2, f32)> {
+        let point = local(event.longitude, event.latitude, event.depth_km?).map(|v| v as f32);
+        let rows = self.uniform(area.size());
+        let [x, y, z] =
+            [0, 1, 2].map(|r| (0..3).map(|i| rows[r][i] * point[i]).sum::<f32>() + rows[r][3]);
+        let offset = egui::vec2(x * area.width(), -y * area.height()) / 2.0;
+        Some((area.center() + offset, z))
+    }
+
     fn scale(self, size: egui::Vec2) -> f32 {
         size.x.min(size.y) / (2.3 * self.radius) * self.zoom
     }
@@ -262,6 +306,7 @@ pub struct Scene {
     state: egui_wgpu::RenderState,
     grid: Geometry,
     events: Geometry,
+    times: Vec<i64>,
     pending: Option<PendingGeometry>,
     lines: wgpu::RenderPipeline,
     points: wgpu::RenderPipeline,
@@ -372,8 +417,9 @@ impl Scene {
         let lines = pipeline(false);
         let points = pipeline(true);
         Self {
-            grid: Geometry::new(device, &grid()),
+            grid: Geometry::new(device, &[grid(), coast()].concat()),
             events: Geometry::new(device, &[]),
+            times: Vec::new(),
             pending: None,
             state,
             lines,
@@ -384,6 +430,7 @@ impl Scene {
         }
     }
 
+    /// Events must be sorted by origin time; the window then selects one instance range.
     pub fn set_events(&mut self, events: &[Event]) {
         let vertices: Vec<_> = events
             .iter()
@@ -409,6 +456,11 @@ impl Scene {
                 buffer,
                 count: vertices.len() as u32,
             },
+            times: events
+                .iter()
+                .filter(|event| event.depth_km.is_some())
+                .map(|event| event.origin_time_ms)
+                .collect(),
             vertices,
             written: 0,
         });
@@ -429,14 +481,24 @@ impl Scene {
         }
         pending.written = end;
         if end == pending.vertices.len() {
-            self.events = self.pending.take().unwrap().geometry;
+            let pending = self.pending.take().unwrap();
+            self.events = pending.geometry;
+            self.times = pending.times;
         } else {
             ctx.request_repaint();
         }
     }
 
-    pub fn draw(&mut self, ui: &egui::Ui, area: egui::Rect, camera: Camera) {
+    pub fn draw(
+        &mut self,
+        ui: &egui::Ui,
+        area: egui::Rect,
+        camera: Camera,
+        (start, end): (i64, i64),
+    ) {
         self.upload(ui.ctx());
+        let first = self.times.partition_point(|time| *time < start) as u32;
+        let last = self.times.partition_point(|time| *time <= end) as u32;
         let size = area.size();
         let pixels = size * ui.ctx().pixels_per_point();
         let dimensions = [
@@ -500,7 +562,7 @@ impl Scene {
                 grid: self.grid.buffer.clone(),
                 grid_count: self.grid.count,
                 events: self.events.buffer.clone(),
-                event_count: self.events.count,
+                event_range: first..last.max(first),
                 lines: self.lines.clone(),
                 points: self.points.clone(),
                 uniform: self.uniform.clone(),
@@ -523,7 +585,7 @@ struct Draw {
     grid: wgpu::Buffer,
     grid_count: u32,
     events: wgpu::Buffer,
-    event_count: u32,
+    event_range: std::ops::Range<u32>,
     lines: wgpu::RenderPipeline,
     points: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
@@ -571,7 +633,7 @@ impl egui_wgpu::CallbackTrait for Draw {
         pass.draw(0..self.grid_count, 0..1);
         pass.set_pipeline(&self.points);
         pass.set_vertex_buffer(0, self.events.slice(..));
-        pass.draw(0..6, 0..self.event_count);
+        pass.draw(0..6, self.event_range.clone());
         Vec::new()
     }
 
@@ -646,5 +708,50 @@ mod tests {
         }
         assert!(camera.pitch < 0.4);
         assert!(camera.radius < 1000.0);
+    }
+
+    #[test]
+    fn click_selects_the_front_event_and_skips_missing_depths() {
+        let mut events = crate::ingest::parse_batch(
+            &include_bytes!("../tests/fixtures/turkey_2023_02_06_08.geojson")[..],
+        )
+        .unwrap()
+        .events;
+        events.truncate(3);
+        // Synthetic: same epicentre, seen from above; the shallow event covers the deep one.
+        for (event, depth) in events.iter_mut().zip([Some(5.0), Some(50.0), None]) {
+            (event.longitude, event.latitude) = (37.0, 38.0);
+            event.depth_km = depth;
+        }
+        let area = egui::Rect::from_min_size(egui::pos2(30.0, 40.0), egui::vec2(800.0, 500.0));
+        let camera = Camera {
+            pitch: std::f32::consts::FRAC_PI_2,
+            ..Camera::default()
+        };
+        let (at, _) = camera.project(&events[0], area).unwrap();
+        assert!(area.contains(at));
+        assert_eq!(pick(&events, camera, area, at), Some(0));
+        assert_eq!(pick(&events[1..], camera, area, at), Some(0));
+        assert_eq!(pick(&events[2..], camera, area, at), None);
+        assert_eq!(
+            pick(&events, camera, area, at + egui::vec2(60.0, 0.0)),
+            None
+        );
+        // East is to the right and north is up on screen.
+        events[1].longitude = 38.0;
+        events[1].latitude = 39.0;
+        let (other, _) = camera.project(&events[1], area).unwrap();
+        assert!(other.y < at.y);
+    }
+
+    #[test]
+    fn coastline_stays_inside_the_catalog_box() {
+        let lines: Vec<Vec<[f64; 2]>> =
+            serde_json::from_str(include_str!("../assets/coast.json")).unwrap();
+        assert!(lines
+            .iter()
+            .flatten()
+            .all(|[lon, lat]| { (25.0..=46.0).contains(lon) && (35.0..=43.0).contains(lat) }));
+        assert!(!coast().is_empty() && coast().len().is_multiple_of(2));
     }
 }
