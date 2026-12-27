@@ -63,7 +63,10 @@ struct Geometry {
 pub fn parse_batch(reader: impl std::io::Read) -> Result<Batch, String> {
     let collection: Collection = serde_json::from_reader(reader).map_err(|err| err.to_string())?;
     if collection.kind != "FeatureCollection" {
-        return Err("GeoJSON FeatureCollection bekleniyordu".into());
+        return Err(t!(
+            "GeoJSON FeatureCollection bekleniyordu",
+            "Expected a GeoJSON FeatureCollection"
+        ));
     }
     let raw_count = collection.features.len();
     if collection
@@ -71,7 +74,10 @@ pub fn parse_batch(reader: impl std::io::Read) -> Result<Batch, String> {
         .and_then(|metadata| metadata.count)
         .is_some_and(|count| count != raw_count)
     {
-        return Err("USGS metadata.count ile kayıt sayısı uyuşmuyor".into());
+        return Err(t!(
+            "USGS metadata.count ile kayıt sayısı uyuşmuyor",
+            "USGS metadata.count does not match the number of records"
+        ));
     }
     let mut events = Vec::new();
     for raw in collection.features {
@@ -83,14 +89,24 @@ pub fn parse_batch(reader: impl std::io::Read) -> Result<Batch, String> {
         let (longitude, latitude, depth_km) = match feature.geometry.coordinates.as_slice() {
             [Some(lon), Some(lat), depth] => (*lon, *lat, *depth),
             [Some(lon), Some(lat)] => (*lon, *lat, None),
-            _ => return Err(format!("Geçersiz USGS koordinatları: {}", feature.id)),
+            _ => {
+                return Err(t!(
+                    "Geçersiz USGS koordinatları: {}",
+                    "Invalid USGS coordinates: {}",
+                    feature.id
+                ))
+            }
         };
         if feature.geometry.kind != "Point"
             || feature.id.is_empty()
             || !(-180.0..=180.0).contains(&longitude)
             || !(-90.0..=90.0).contains(&latitude)
         {
-            return Err(format!("Geçersiz USGS kaydı: {}", feature.id));
+            return Err(t!(
+                "Geçersiz USGS kaydı: {}",
+                "Invalid USGS record: {}",
+                feature.id
+            ));
         }
         events.push(Event {
             id: feature.id,

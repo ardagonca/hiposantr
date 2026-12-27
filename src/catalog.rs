@@ -149,7 +149,9 @@ fn decode(
                         .try_into()
                         .ok()
                 })
-                .ok_or_else(|| FetchError::invalid("Geçersiz USGS sayımı"))?;
+                .ok_or_else(|| {
+                    FetchError::invalid(t!("Geçersiz USGS sayımı", "Invalid USGS count"))
+                })?;
             Ok(Reply::Count(count))
         }
     }
@@ -186,7 +188,10 @@ impl Source for HttpSource {
         let response = match self
             .agent
             .get(&url(kind, window, updated_after))
-            .set("User-Agent", "hiposantr/0.1")
+            .set(
+                "User-Agent",
+                concat!("hiposantr/", env!("CARGO_PKG_VERSION")),
+            )
             .call()
         {
             Ok(response) | Err(ureq::Error::Status(_, response)) => response,
@@ -255,7 +260,10 @@ fn split(
             slice,
             attempts,
             retry_at,
-            &format!("Tek milisaniye bölünemiyor: {reason}"),
+            &t!(
+                "Tek milisaniye bölünemiyor: {reason}",
+                "Cannot split a single millisecond: {reason}"
+            ),
         )
     }
 }
@@ -305,7 +313,7 @@ fn step(
                 slice,
                 slice.attempts,
                 0,
-                "USGS sayımı 19.000 üzerinde",
+                &t!("USGS sayımı 19.000 üzerinde", "USGS count is above 19,000"),
             )?;
             return Ok(false);
         }
@@ -319,7 +327,13 @@ fn step(
     match source.fetch(Kind::Query, window, slice.updated_after) {
         Ok(Reply::Query(batch)) => {
             if batch.raw_count >= 20_000 {
-                split(store, slice, slice.attempts, 0, "USGS sorgu sınırı 20.000")?;
+                split(
+                    store,
+                    slice,
+                    slice.attempts,
+                    0,
+                    &t!("USGS sorgu sınırı 20.000", "USGS query limit of 20,000"),
+                )?;
                 return Ok(false);
             }
             if batch.events.iter().any(|event| {
@@ -332,7 +346,10 @@ fn step(
                     slice,
                     slice.attempts,
                     0,
-                    "USGS kaydı sorgu aralığının dışında",
+                    &t!(
+                        "USGS kaydı sorgu aralığının dışında",
+                        "USGS record outside the requested range"
+                    ),
                 )?;
                 return Ok(false);
             }
@@ -369,13 +386,13 @@ pub struct Snapshot {
 
 pub type Message = Result<Snapshot, String>;
 
-fn db_path() -> Result<PathBuf, String> {
+pub fn data_dir() -> Result<PathBuf, String> {
     let profile = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
-        .ok_or("Kullanıcı profili bulunamadı")?;
+        .ok_or_else(|| t!("Kullanıcı profili bulunamadı", "User profile not found"))?;
     let dir = PathBuf::from(profile).join("Hiposantr");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
-    Ok(dir.join("catalog.duckdb"))
+    Ok(dir)
 }
 
 pub fn start(ctx: &eframe::egui::Context) -> (mpsc::Sender<Command>, mpsc::Receiver<Message>) {
@@ -415,7 +432,7 @@ fn run(
     commands: &mpsc::Receiver<Command>,
     publish: &impl Fn(Message) -> bool,
 ) -> Result<(), String> {
-    let path = db_path()?;
+    let path = data_dir()?.join("catalog.duckdb");
     let mut store = Store::open(&path).map_err(|err| err.to_string())?;
     let now = now_ms();
     store

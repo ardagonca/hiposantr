@@ -100,6 +100,14 @@ fn stability(bins: &BTreeMap<i32, usize>) -> Option<i32> {
     })
 }
 
+/// How far a b-value can be trusted, by sample size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Class {
+    Rough,
+    Standard,
+    High,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BValue {
     pub b: f64,
@@ -109,12 +117,12 @@ pub struct BValue {
 
 impl BValue {
     /// Sample class; None means too few events to show b.
-    pub fn class(&self) -> Option<&'static str> {
+    pub fn class(&self) -> Option<Class> {
         match self.n {
             0..50 => None,
-            50..100 => Some("kaba tarama"),
-            100..500 => Some("standart"),
-            _ => Some("yüksek kesinlik"),
+            50..100 => Some(Class::Rough),
+            100..500 => Some(Class::Standard),
+            _ => Some(Class::High),
         }
     }
 }
@@ -538,11 +546,15 @@ mod tests {
         };
         assert_eq!(
             [class(49), class(50), class(99)],
-            [None, Some("kaba tarama"), Some("kaba tarama")]
+            [None, Some(Class::Rough), Some(Class::Rough)]
         );
         assert_eq!(
             [class(100), class(499), class(500)],
-            [Some("standart"), Some("standart"), Some("yüksek kesinlik")]
+            [
+                Some(Class::Standard),
+                Some(Class::Standard),
+                Some(Class::High)
+            ]
         );
     }
 

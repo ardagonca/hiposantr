@@ -4,11 +4,11 @@ use eframe::egui;
 
 const DAY: i64 = 86_400_000;
 const FIRST_DAY: i64 = -25_567; // 1900-01-01
-const SPEEDS: [(i64, &str); 4] = [
-    (1, "1 gün/sn"),
-    (7, "7 gün/sn"),
-    (30, "30 gün/sn"),
-    (365, "1 yıl/sn"),
+const SPEEDS: [(i64, &str, &str); 4] = [
+    (1, "1 gün/sn", "1 day/s"),
+    (7, "7 gün/sn", "7 days/s"),
+    (30, "30 gün/sn", "30 days/s"),
+    (365, "1 yıl/sn", "1 year/s"),
 ];
 pub const MARK: egui::Color32 = egui::Color32::from_rgb(0xF0, 0xE4, 0x42);
 
@@ -19,6 +19,15 @@ pub fn range(events: &[Event], (start, end): (i64, i64)) -> std::ops::Range<usiz
         ..events
             .partition_point(|event| event.origin_time_ms <= end)
             .max(first)
+}
+
+fn speed_name(i: usize) -> &'static str {
+    let (_, tr, en) = SPEEDS[i];
+    if crate::lang::english() {
+        en
+    } else {
+        tr
+    }
 }
 
 /// Marked on the timeline.
@@ -77,25 +86,29 @@ impl Timeline {
     pub fn show(&mut self, ui: &mut egui::Ui, large: &[Event]) {
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button(if self.playing { "Durdur" } else { "Oynat" })
-                .on_hover_text("Boşluk tuşu")
+                .button(if self.playing {
+                    t!("Durdur", "Stop")
+                } else {
+                    t!("Oynat", "Play")
+                })
+                .on_hover_text(t!("Boşluk tuşu", "Space key"))
                 .clicked()
             {
                 self.toggle();
             }
             egui::ComboBox::from_id_salt("speed")
                 .width(90.0)
-                .selected_text(SPEEDS[self.speed].1)
+                .selected_text(speed_name(self.speed))
                 .show_ui(ui, |ui| {
-                    for (i, (_, name)) in SPEEDS.iter().enumerate() {
-                        ui.selectable_value(&mut self.speed, i, *name);
+                    for i in 0..SPEEDS.len() {
+                        ui.selectable_value(&mut self.speed, i, speed_name(i));
                     }
                 });
             let today = catalog::now_ms().div_euclid(DAY).max(self.end_day);
             let limits = [FIRST_DAY..=self.end_day, self.start_day..=today];
             for ((label, day), limits) in [
-                ("Başlangıç", &mut self.start_day),
-                ("Bitiş", &mut self.end_day),
+                (t!("Başlangıç", "Start"), &mut self.start_day),
+                (t!("Bitiş", "End"), &mut self.end_day),
             ]
             .into_iter()
             .zip(limits)
@@ -107,10 +120,14 @@ impl Timeline {
                         .custom_formatter(|day, _| catalog::utc(day as i64 * DAY)[..10].into())
                         .custom_parser(|text| parse_day(text).map(|day| day as f64)),
                 )
-                .on_hover_text("Sürükleyin veya tıklayıp YYYY-AA-GG yazın");
+                .on_hover_text(t!(
+                    "Sürükleyin veya tıklayıp YYYY-AA-GG yazın",
+                    "Drag, or click and type YYYY-MM-DD"
+                ));
             }
-            ui.label(format!(
+            ui.label(t!(
                 "İmleç: {} UTC",
+                "Cursor: {} UTC",
                 catalog::utc(self.cursor)[..16].replace('T', " ")
             ));
         });
@@ -143,8 +160,9 @@ impl Timeline {
             if slider.drag_stopped() {
                 self.cursor = event.origin_time_ms;
             }
-            slider.on_hover_text(format!(
+            slider.on_hover_text(t!(
                 "M{:.1} · {} · {:.2}°K, {:.2}°D",
+                "M{:.1} · {} · {:.2}°N, {:.2}°E",
                 event.magnitude.unwrap_or_default(),
                 &catalog::utc(event.origin_time_ms)[..10],
                 event.latitude,

@@ -8,17 +8,17 @@ A Windows desktop app that shows the earthquake history of Türkiye and its surr
 
 ![36,446 earthquakes from 1900 to today in Hiposantr: 3D scene on the left, magnitude of completeness panel on the right, timeline at the bottom](docs/ekran.png)
 
-The app's interface is in Turkish. Where this page names a button or menu, the Turkish label is given in quotes.
+The interface is available in English and Turkish. It follows the Windows display language at first, and the button in the top right corner switches it.
 
 ## Features
 
 - **True depth:** Earthquakes are drawn at their position underground, with the same scale on all three axes. Color shows depth and size shows magnitude.
 - **Catalog from 1900 onwards:** Records inside 35–43°N, 25–46°E are downloaded from USGS and stored on your computer in a DuckDB file.
 - **Downloads that survive interruptions:** If the app closes halfway, the download continues from where it stopped. You can also pause it at any time.
-- **Updates and record history:** New and changed records are fetched at every start and with the "Yenile" (Refresh) button. Earlier versions of a changed record are kept, and the "Bilgi kesiti" (Knowledge cut) menu shows the catalog as it was known at an earlier date.
+- **Updates and record history:** New and changed records are fetched at every start and with the "Refresh" button. Earlier versions of a changed record are kept, and the "Knowledge cut" menu shows the catalog as it was known at an earlier date.
 - **Timeline:** Play through a date range or drag the cursor back and forth. Earthquakes of M6.5 and above are marked on the bar.
 - **Earthquake selection:** Click an earthquake to see its details and record history.
-- **Magnitude of completeness (Mc):** The magnitude above which the catalog can be considered complete, calculated for the selected magnitude type and the period up to the cursor. If there is too little data, the app says so ("yetersiz veri").
+- **Magnitude of completeness (Mc):** The magnitude above which the catalog can be considered complete, calculated for the selected magnitude type and the period up to the cursor. If there is too little data, the app says so.
 - **b-value and clusters:** The b-value is shown with its uncertainty. Earthquakes are separated into clustered and background events with the Zaliapin–Ben-Zion method and compared with Gardner–Knopoff. The [validation report](docs/dogrulama.md) (in Turkish) shows how well the methods perform.
 - **Parquet export:** The selected knowledge cut is written to Parquet files that other tools can open.
 - **Missing data stays visible:** Earthquakes with unknown depth are left out of the scene, but their number is shown. Parts of the catalog that could not be downloaded are reported as errors.
@@ -58,7 +58,7 @@ DuckDB is compiled from source too, so the first build is slow and can take more
 | View from above / from the side | | `T` / `Y` |
 | Reset the view | | `R` |
 | Select an earthquake / clear the selection | Click it / click empty space | – / `Esc` |
-| Play / stop | "Oynat" button | Space |
+| Play / stop | "Play" button | Space |
 
 ## How it works
 
@@ -83,6 +83,7 @@ Network and database work runs on separate threads, so the interface never waits
 | [`src/timeline.rs`](src/timeline.rs) | Date range and playback |
 | [`src/mine.rs`](src/mine.rs) | Mc, b-value and clustering |
 | [`src/analysis.rs`](src/analysis.rs) | Analysis worker, cancellation and debouncing |
+| [`src/lang.rs`](src/lang.rs) | Turkish and English interface texts |
 
 ## Roadmap
 

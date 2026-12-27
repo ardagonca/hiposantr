@@ -236,8 +236,30 @@ fn keys_lock_and_cluster_colours_work_in_the_whole_app() {
         screen.commands.try_recv(),
         Ok(catalog::Command::History(_))
     ));
+    // In English no Turkish text is left, apart from the button that switches back.
+    // The choice is saved; keep it out of the real profile.
+    let profile = std::env::temp_dir().join(format!("hiposantr-lang-{}", std::process::id()));
+    std::env::set_var("LOCALAPPDATA", &profile);
+    let (_, button) = screen.wait_for("English");
+    screen.click(button.center());
+    assert!(crate::lang::english());
+    crate::lang::set(false);
+    crate::lang::load();
+    assert!(crate::lang::english());
+    std::fs::remove_dir_all(&profile).unwrap();
+    let mut english = screen.frame(Vec::new());
     screen.key(egui::Key::Escape);
     assert_eq!(screen.app.selected, None);
+    screen.app.by_cluster = true;
+    english.extend(screen.frame(Vec::new()));
+    crate::lang::set(false);
+    assert!(english
+        .iter()
+        .any(|(text, _)| text == "Selected earthquake"));
+    for (text, _) in english.iter().filter(|(text, _)| text != "Türkçe") {
+        assert!(!text.contains(|c| "çğıöşüÇĞİÖŞÜ".contains(c)), "{text}");
+    }
+    screen.wait_for("Seçili deprem");
 }
 
 /// Realistic records: fixture features with new ids, times, places and magnitudes (b = 1).

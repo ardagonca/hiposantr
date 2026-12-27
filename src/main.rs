@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod lang;
 mod analysis;
 #[cfg(test)]
 mod bench;
@@ -106,6 +108,7 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        lang::load();
         let state = cc.wgpu_render_state.clone().expect("wgpu renderer");
         Self::with(&cc.egui_ctx, state, catalog::start(&cc.egui_ctx))
     }
@@ -182,7 +185,7 @@ impl App {
             }
             Ok(Err(err)) => self.error = Some(err),
             Err(mpsc::TryRecvError::Disconnected) if self.error.is_none() => {
-                self.error = Some("Katalog işçisi durdu".into())
+                self.error = Some(t!("Katalog işçisi durdu", "The catalog worker stopped"))
             }
             Err(_) => {}
         }
@@ -229,27 +232,38 @@ impl App {
     }
 
     fn selection_panel(&self, ui: &mut egui::Ui) {
-        ui.heading("Seçili deprem");
+        ui.heading(t!("Seçili deprem", "Selected earthquake"));
         let Some(event) = self.selected.map(|i| &self.events[i]) else {
-            ui.label("Sahnede bir depreme tıklayın.");
+            ui.label(t!(
+                "Sahnede bir depreme tıklayın.",
+                "Click an earthquake in the scene."
+            ));
             return;
         };
         let depth = |event: &ingest::Event| {
             event
                 .depth_km
-                .map_or_else(|| "bilinmiyor".into(), |d| format!("{d} km"))
+                .map_or_else(|| t!("bilinmiyor", "unknown"), |d| format!("{d} km"))
         };
         let magnitude = |event: &ingest::Event| {
             event.magnitude.map_or_else(
-                || "M bilinmiyor".into(),
-                |m| format!("M{m} ({})", event.mag_type.as_deref().unwrap_or("türü yok")),
+                || t!("M bilinmiyor", "M unknown"),
+                |m| match event.mag_type.as_deref() {
+                    Some(name) => format!("M{m} ({name})"),
+                    None => t!("M{m} (türü yok)", "M{m} (no type)"),
+                },
             )
         };
         ui.strong(magnitude(event));
         ui.label(format!("{} UTC", &catalog::utc(event.origin_time_ms)[..19]));
-        ui.label(format!("{:.4}°K, {:.4}°D", event.latitude, event.longitude));
-        ui.label(format!("Derinlik: {}", depth(event)));
-        ui.small("USGS verisi derinliğin sabit atanıp atanmadığını belirtmez, bu değer sabit atanmış olabilir.");
+        ui.label(t!(
+            "{:.4}°K, {:.4}°D",
+            "{:.4}°N, {:.4}°E",
+            event.latitude,
+            event.longitude
+        ));
+        ui.label(t!("Derinlik: {}", "Depth: {}", depth(event)));
+        ui.small(t!("USGS verisi derinliğin sabit atanıp atanmadığını belirtmez, bu değer sabit atanmış olabilir.", "USGS data does not say whether a depth was fixed, so this value may have been assigned."));
         ui.hyperlink_to(
             format!("USGS · {}", event.id),
             format!(
@@ -259,7 +273,11 @@ impl App {
         );
         match &self.history {
             Some((id, rows)) if *id == event.id => {
-                ui.label(format!("Kayıt geçmişi: {} sürüm", rows.len()));
+                ui.label(t!(
+                    "Kayıt geçmişi: {} sürüm",
+                    "Record history: {} versions",
+                    rows.len()
+                ));
                 for (recorded, old) in rows {
                     ui.small(format!(
                         "{} · {} · {}",
@@ -270,14 +288,17 @@ impl App {
                 }
             }
             _ => {
-                ui.label("Kayıt geçmişi yükleniyor…");
+                ui.label(t!("Kayıt geçmişi yükleniyor…", "Loading record history…"));
             }
         }
     }
 
     fn analysis_panel(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>) {
-        ui.heading("Tamlık büyüklüğü (Mc)");
-        egui::ComboBox::from_label("Büyüklük türü")
+        ui.heading(t!(
+            "Tamlık büyüklüğü (Mc)",
+            "Magnitude of completeness (Mc)"
+        ));
+        egui::ComboBox::from_label(t!("Büyüklük türü", "Magnitude type"))
             .selected_text(&self.mag_type)
             .show_ui(ui, |ui| {
                 for (name, count) in &self.types {
@@ -293,18 +314,22 @@ impl App {
         };
         // Counting is linear, so Mc and b always belong to the cursor on screen.
         let result = mine::completeness(self.events[range.clone()].iter().filter_map(of_type));
-        ui.label(format!(
+        ui.label(t!(
             "N: {} · Türü farklı veya bilinmeyen: {}",
+            "N: {} · Other or unknown type: {}",
             result.n,
             range.len() - result.n
         ));
         let mc = match result.mc {
             mine::Mc::Insufficient => {
-                ui.strong("yetersiz veri");
+                ui.strong(t!("yetersiz veri", "not enough data"));
                 None
             }
             mine::Mc::Unstable => {
-                ui.strong("belirsiz (b kararlı değil)");
+                ui.strong(t!(
+                    "belirsiz (b kararlı değil)",
+                    "undetermined (b is not stable)"
+                ));
                 None
             }
             mine::Mc::Value { mc, method } => {
@@ -316,11 +341,19 @@ impl App {
                 });
                 let error = match error {
                     Some((Some(error), valid)) if *valid < 300 => {
-                        format!("± {error:.2} ({valid}/300 örneklemde bulundu)")
+                        t!(
+                            "± {error:.2} ({valid}/300 örneklemde bulundu)",
+                            "± {error:.2} (found in {valid} of 300 samples)"
+                        )
                     }
                     Some((Some(error), _)) => format!("± {error:.2}"),
-                    Some((None, _)) => "(hata payı belirsiz)".into(),
-                    None => "± hesaplanıyor…".into(),
+                    Some((None, _)) => t!("(hata payı belirsiz)", "(uncertainty unknown)"),
+                    None => t!("± hesaplanıyor…", "± calculating…"),
+                };
+                let method = if lang::english() {
+                    method.replace(',', ".")
+                } else {
+                    method.into()
                 };
                 ui.strong(format!("Mc = {mc:.1} {error} · {method}"));
                 Some((mc * 10.0).round() as i32)
@@ -328,29 +361,36 @@ impl App {
         };
         let magnitude = |bin: i32| format!("M{:.1}", f64::from(bin) / 10.0);
         histogram(ui, &result.bins, mc.map(|mc| mc as f32), magnitude);
-        ui.small("Sarı çizgi Mc. Bütün kutu ve başlangıçtan imlece kadar olan süre için. Uzun aralıklarda yanıltabilir, çünkü eski yıllarda küçük depremlerin çoğu kaydedilmemiştir.");
+        ui.small(t!("Sarı çizgi Mc. Bütün kutu ve başlangıçtan imlece kadar olan süre için. Uzun aralıklarda yanıltabilir, çünkü eski yıllarda küçük depremlerin çoğu kaydedilmemiştir.", "The yellow line is Mc, for the whole box and the time from the start to the cursor. It can mislead over long periods, because most small earthquakes went unrecorded in early years."));
 
         ui.separator();
-        ui.heading("b-değeri");
+        ui.heading(t!("b-değeri", "b-value"));
         let current = mc
             .and_then(|mc| mine::b_value(&result.bins, mc).map(|b| (mc, b)))
             .filter(|(_, b)| b.class().is_some());
         match (current, mc) {
             (Some((_, b)), _) => {
                 ui.strong(format!("b = {:.2} ± {:.2}", b.b, b.sigma));
-                let class = b.class().unwrap_or_default();
+                let class = match b.class() {
+                    Some(mine::Class::High) => t!("yüksek kesinlik", "high precision"),
+                    Some(mine::Class::Standard) => t!("standart", "standard"),
+                    _ => t!("kaba tarama", "rough estimate"),
+                };
                 ui.label(format!("M≥Mc: N = {} · {class}", b.n));
             }
             (None, Some(_)) => {
-                ui.strong("yetersiz veri (Mc üzerinde 50'den az deprem)");
+                ui.strong(t!(
+                    "yetersiz veri (Mc üzerinde 50'den az deprem)",
+                    "not enough data (fewer than 50 earthquakes above Mc)"
+                ));
             }
             (None, None) => {
-                ui.strong("Mc olmadan hesaplanmaz");
+                ui.strong(t!("Mc olmadan hesaplanmaz", "needs Mc"));
             }
         }
 
         ui.separator();
-        ui.heading("Kümeler");
+        ui.heading(t!("Kümeler", "Clusters"));
         if self.lock.as_ref().is_some_and(|lock| {
             (lock.generation, lock.start, &lock.mag_type)
                 != (self.generation, range.start, &self.mag_type)
@@ -360,10 +400,13 @@ impl App {
         let cursor = self.timeline.window().1;
         let mut locked = self.lock.is_some();
         let enabled = locked || current.is_some();
-        let toggle = egui::Checkbox::new(&mut locked, "Mc ve b'yi kilitle");
+        let toggle = egui::Checkbox::new(&mut locked, t!("Mc ve b'yi kilitle", "Lock Mc and b"));
         if ui
             .add_enabled(enabled, toggle)
-            .on_hover_text("Oynatırken kümelerin her karede güncellenmesini sağlar")
+            .on_hover_text(t!(
+                "Oynatırken kümelerin her karede güncellenmesini sağlar",
+                "Lets the clusters update on every frame during playback"
+            ))
             .changed()
         {
             self.lock = current.filter(|_| locked).map(|(mc, b)| Lock {
@@ -376,21 +419,31 @@ impl App {
             });
         }
         if let Some(lock) = &self.lock {
-            ui.small(format!(
+            ui.small(t!(
                 "Kilitli: Mc {:.1}, b {:.2} ± {:.2} (N = {}), {} imlecinden{}",
+                "Locked: Mc {:.1}, b {:.2} ± {:.2} (N = {}), from the cursor at {}{}",
                 f64::from(lock.mc) / 10.0,
                 lock.b.b,
                 lock.b.sigma,
                 lock.b.n,
                 &catalog::utc(lock.cursor)[..10],
                 if lock.cursor > cursor {
-                    ". Bu değerlerde şimdiki imleçten sonraki depremler de var."
+                    t!(
+                        ". Bu değerlerde şimdiki imleçten sonraki depremler de var.",
+                        ". These values include earthquakes after the current cursor."
+                    )
                 } else {
-                    ""
+                    String::new()
                 }
             ));
         }
-        ui.checkbox(&mut self.by_cluster, "Sahneyi kümelere göre renklendir");
+        ui.checkbox(
+            &mut self.by_cluster,
+            t!(
+                "Sahneyi kümelere göre renklendir",
+                "Color the scene by cluster"
+            ),
+        );
         let hidden = if self.by_cluster {
             Paint::Waiting
         } else {
@@ -398,7 +451,10 @@ impl App {
         };
         let fixed = self.lock.as_ref().map(|lock| (lock.mc, lock.b)).or(current);
         let Some((mc, b)) = fixed else {
-            ui.strong("yetersiz veri (b olmadan hesaplanmaz)");
+            ui.strong(t!(
+                "yetersiz veri (b olmadan hesaplanmaz)",
+                "not enough data (needs b)"
+            ));
             self.repaint(hidden, |_| None);
             return;
         };
@@ -431,7 +487,7 @@ impl App {
         let Some(ClusterResult { sample, labels }) = result else {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("hesaplanıyor…");
+                ui.label(t!("hesaplanıyor…", "calculating…"));
             });
             self.repaint(hidden, |_| None);
             return;
@@ -440,7 +496,10 @@ impl App {
         let nearest = &labels.nearest[..n];
         let etas = || nearest.iter().flatten().map(|(_, eta)| *eta);
         let Some(limit) = mine::threshold(etas()) else {
-            ui.strong("çukur belirsiz, kümeleme yapılmadı");
+            ui.strong(t!(
+                "çukur belirsiz, kümeleme yapılmadı",
+                "no clear valley, not clustered"
+            ));
             self.repaint(hidden, |_| None);
             return;
         };
@@ -455,18 +514,21 @@ impl App {
                 .count()
         };
         let (both, only_zbz, only_gk) = (count(true, true), count(true, false), count(false, true));
-        ui.label(format!(
+        ui.label(t!(
             "ZBZ: {} kümelenmiş, {} arka plan",
+            "ZBZ: {} clustered, {} background",
             both + only_zbz,
             n - both - only_zbz
         ));
-        ui.label(format!(
+        ui.label(t!(
             "GK: {} kümelenmiş, {} arka plan",
+            "GK: {} clustered, {} background",
             both + only_gk,
             n - both - only_gk
         ));
-        ui.label(format!(
-            "Yalnız ZBZ: {only_zbz} · Yalnız GK: {only_gk} · N = {n}"
+        ui.label(t!(
+            "Yalnız ZBZ: {only_zbz} · Yalnız GK: {only_gk} · N = {n}",
+            "Only ZBZ: {only_zbz} · Only GK: {only_gk} · N = {n}"
         ));
         histogram(
             ui,
@@ -474,22 +536,27 @@ impl App {
             Some(limit as f32 * 2.0),
             |bin| format!("log10 η {:.1}", f64::from(bin) / 2.0),
         );
-        ui.small(format!(
-            "Sarı çizgi eşik (log10 η₀ = {limit:.2}), solundakiler kümelenmiş sayılır. Sentetik testlerde depremlerin yaklaşık %75-90'ı doğru ayrıldı."
+        ui.small(t!(
+            "Sarı çizgi eşik (log10 η₀ = {limit:.2}), solundakiler kümelenmiş sayılır. Sentetik testlerde depremlerin yaklaşık %75-90'ı doğru ayrıldı.",
+            "The yellow line is the threshold (log10 η₀ = {limit:.2}); earthquakes to its left count as clustered. In synthetic tests about 75-90% of earthquakes were separated correctly."
         ));
         if let Some(i) = self
             .selected
             .and_then(|i| sample[..n].binary_search(&i).ok())
         {
             let state = if clustered[i] {
-                "kümelenmiş"
+                t!("kümelenmiş", "clustered")
             } else {
-                "arka plan"
+                t!("arka plan", "background")
             };
-            ui.label(format!("Seçili deprem (ZBZ): {state}"));
+            ui.label(t!(
+                "Seçili deprem (ZBZ): {state}",
+                "Selected earthquake (ZBZ): {state}"
+            ));
             if let Some((parent, _)) = nearest[i] {
-                ui.small(format!(
+                ui.small(t!(
                     "En yakın önceki deprem: {}",
+                    "Nearest earlier earthquake: {}",
                     events[sample[parent]].id
                 ));
             }
@@ -542,7 +609,11 @@ fn histogram(
     if let Some(at) = response.hover_pos() {
         let bin = low + ((at.x - rect.left()) / width) as i32;
         let count = bins.get(&bin).copied().unwrap_or(0);
-        response.on_hover_text(format!("{}: {count} deprem", name(bin)));
+        response.on_hover_text(t!(
+            "{}: {count} deprem",
+            "{}: {count} earthquakes",
+            name(bin)
+        ));
     }
 }
 
@@ -559,48 +630,58 @@ impl eframe::App for App {
             }
         }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
-            ui.heading("Hiposantr");
-            ui.label("Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.");
+            ui.horizontal(|ui| {
+                ui.heading("Hiposantr");
+                let other = if lang::english() { "Türkçe" } else { "English" };
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(other).clicked() {
+                        lang::set(!lang::english());
+                        lang::save();
+                    }
+                });
+            });
+            ui.label(t!("Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.", "A tool for exploring observations and past catalogs; it does not predict earthquakes."));
             ui.separator();
             ui.hyperlink_to(
-                "USGS · 1900–tur başlangıcı UTC · 35–43°K, 25–46°D",
+                t!("USGS · 1900–tur başlangıcı UTC · 35–43°K, 25–46°D", "USGS · 1900–start of run UTC · 35–43°N, 25–46°E"),
                 ingest::USGS,
             );
             if let Some(progress) = &self.progress {
                 let wait_ms = progress.retry_at.saturating_sub(catalog::now_ms()).max(0);
                 ui.horizontal_wrapped(|ui| {
                     let status = match progress.status.as_str() {
-                        "complete" => "Yerel katalog hazır / Çevrimdışı",
-                        "paused" => "Duraklatıldı / Çevrimdışı",
-                        _ if wait_ms > 0 => "Bağlantı bekleniyor / Yerel katalog",
-                        _ => "İndiriliyor",
+                        "complete" => t!("Yerel katalog hazır / Çevrimdışı", "Local catalog ready / Offline"),
+                        "paused" => t!("Duraklatıldı / Çevrimdışı", "Paused / Offline"),
+                        _ if wait_ms > 0 => t!("Bağlantı bekleniyor / Yerel katalog", "Waiting for connection / Local catalog"),
+                        _ => t!("İndiriliyor", "Downloading"),
                     };
                     ui.label(status);
                     ui.add(
                         egui::ProgressBar::new(progress.done as f32 / progress.total.max(1) as f32)
-                            .text(format!(
+                            .text(t!(
                                 "{}/{} dilim · {} kayıt",
+                                "{}/{} slices · {} records",
                                 progress.done, progress.total, progress.rows
                             )),
                     );
-                    if progress.status == "running" && ui.button("Duraklat").clicked() {
+                    if progress.status == "running" && ui.button(t!("Duraklat", "Pause")).clicked() {
                         let _ = self.commands.send(catalog::Command::Pause);
                     }
-                    if progress.status == "paused" && ui.button("Sürdür / Yeniden dene").clicked()
+                    if progress.status == "paused" && ui.button(t!("Sürdür / Yeniden dene", "Resume / Try again")).clicked()
                     {
                         let _ = self.commands.send(catalog::Command::Resume);
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
                     if ui
-                        .add_enabled(progress.status == "complete", egui::Button::new("Yenile"))
+                        .add_enabled(progress.status == "complete", egui::Button::new(t!("Yenile", "Refresh")))
                         .clicked()
                     {
                         let _ = self.commands.send(catalog::Command::Refresh);
                     }
-                    let name = |cut: Option<i64>| cut.map_or_else(|| "Son".into(), catalog::utc);
+                    let name = |cut: Option<i64>| cut.map_or_else(|| t!("Son", "Latest"), catalog::utc);
                     let mut selected = self.cut;
-                    egui::ComboBox::from_label("Bilgi kesiti")
+                    egui::ComboBox::from_label(t!("Bilgi kesiti", "Knowledge cut"))
                         .width(200.0)
                         .selected_text(name(selected))
                         .show_ui(ui, |ui| {
@@ -613,59 +694,61 @@ impl eframe::App for App {
                     if selected != self.cut {
                         let _ = self.commands.send(catalog::Command::Cut(selected));
                     }
-                    if ui.button("Parquet aktar").clicked() {
+                    if ui.button(t!("Parquet aktar", "Export Parquet")).clicked() {
                         let _ = self.commands.send(catalog::Command::Export);
                     }
                 });
                 match &self.exported {
                     Some(Ok(dir)) => {
-                        ui.label(format!("Aktarıldı: {}", dir.display()));
+                        ui.label(t!("Aktarıldı: {}", "Exported: {}", dir.display()));
                     }
                     Some(Err(error)) => {
                         ui.colored_label(
                             egui::Color32::LIGHT_RED,
-                            format!("Aktarım hatası: {error}"),
+                            t!("Aktarım hatası: {error}", "Export error: {error}"),
                         );
                     }
                     None => {}
                 }
                 if wait_ms > 0 && progress.status == "running" {
-                    ui.label(format!(
+                    ui.label(t!(
                         "Yeniden deneme: {} sn · Deneme: {}",
+                        "Next try: {} s · Tries: {}",
                         wait_ms.saturating_add(999) / 1000,
                         progress.attempts
                     ));
                     ctx.request_repaint_after(std::time::Duration::from_secs(1));
                 }
                 if let Some(last) = progress.last_commit {
-                    ui.label(format!("Son yerel kayıt: {}", catalog::utc(last)));
+                    ui.label(t!("Son yerel kayıt: {}", "Last saved: {}", catalog::utc(last)));
                 }
                 if let Some(error) = &progress.error {
                     ui.colored_label(
                         egui::Color32::LIGHT_RED,
-                        format!("{} başarısız dilim · {error}", progress.failed),
+                        t!("{} başarısız dilim · {error}", "{} failed slices · {error}", progress.failed),
                     );
                 }
                 let visible = &self.events[timeline::range(&self.events, self.timeline.window())];
                 if visible.is_empty() && progress.status == "complete" {
-                    ui.label("Bu aralıkta eşleşen deprem yok.");
+                    ui.label(t!("Bu aralıkta eşleşen deprem yok.", "No earthquakes in this range."));
                 }
                 let missing = visible
                     .iter()
                     .filter(|event| event.depth_km.is_none())
                     .count();
-                ui.label(format!(
+                ui.label(t!(
                     "{} / {} deprem · Derinliği eksik: {}",
+                    "{} / {} earthquakes · Depth missing: {}",
                     visible.len(),
                     self.events.len(),
                     missing
                 ));
             } else if self.error.is_none() {
                 ui.spinner();
-                ui.label("Yerel katalog açılıyor…");
+                ui.label(t!("Yerel katalog açılıyor…", "Opening the local catalog…"));
             }
             if let Some(error) = &self.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, format!("Katalog hatası: {error}"));
+                ui.colored_label(egui::Color32::LIGHT_RED, t!("Katalog hatası: {error}", "Catalog error: {error}"));
             }
         });
         egui::TopBottomPanel::bottom("legend").show(ctx, |ui| {
@@ -677,16 +760,16 @@ impl eframe::App for App {
                 let colors = if self.by_cluster {
                     ui.label("ZBZ:");
                     [
-                        (CLUSTERED, "kümelenmiş"),
-                        (BACKGROUND, "arka plan"),
-                        (EXCLUDED, "analiz dışı veya hesaplanıyor"),
+                        (CLUSTERED, t!("kümelenmiş", "clustered")),
+                        (BACKGROUND, t!("arka plan", "background")),
+                        (EXCLUDED, t!("analiz dışı veya hesaplanıyor", "not analysed or calculating")),
                     ]
                 } else {
-                    ui.label("Derinlik:");
+                    ui.label(t!("Derinlik:", "Depth:"));
                     [
-                        (depth(0.0), "≤0 km"),
-                        (depth(50.0), "50 km"),
-                        (depth(100.0), "≥100 km"),
+                        (depth(0.0), "≤0 km".into()),
+                        (depth(50.0), "50 km".into()),
+                        (depth(100.0), "≥100 km".into()),
                     ]
                 };
                 for ([r, g, b], label) in colors {
@@ -701,10 +784,10 @@ impl eframe::App for App {
                     ui.painter().circle_filled(rect.center(), d / 2.0, egui::Color32::WHITE);
                     ui.label(format!("M{m:.0}"));
                 }
-                ui.label("İşaretçi boyu simgeseldir · M bilinmiyorsa küçük nokta");
+                ui.label(t!("İşaretçi boyu simgeseldir · M bilinmiyorsa küçük nokta", "Marker size is symbolic · Small dot if M is unknown"));
             });
-            ui.label("Sol sürükle: döndür · Sağ/orta sürükle veya WASD: kaydır · Tekerlek/+/-: yakınlaştır · R: sıfırla · T/Y: üstten/yandan · Tıkla: seç · Boşluk: oynat · Esc: seçimi temizle");
-            ui.label("WGS84 · Derinlik gerçek ölçekte, kaynak düşey referansı doğrulanmamıştır. Kıyılar: Natural Earth.");
+            ui.label(t!("Sol sürükle: döndür · Sağ/orta sürükle veya WASD: kaydır · Tekerlek/+/-: yakınlaştır · R: sıfırla · T/Y: üstten/yandan · Tıkla: seç · Boşluk: oynat · Esc: seçimi temizle", "Left drag: rotate · Right/middle drag or WASD: pan · Wheel/+/-: zoom · R: reset · T/Y: top/side · Click: select · Space: play · Esc: clear selection"));
+            ui.label(t!("WGS84 · Derinlik gerçek ölçekte, kaynak düşey referansı doğrulanmamıştır. Kıyılar: Natural Earth.", "WGS84 · Depth at true scale, the source's vertical datum is unverified. Coastlines: Natural Earth."));
         });
         egui::TopBottomPanel::bottom("timeline")
             .show(ctx, |ui| self.timeline.show(ui, &self.large));
@@ -718,7 +801,7 @@ impl eframe::App for App {
                     ui.separator();
                     self.analysis_panel(ui, range.clone());
                     ui.separator();
-                    ui.small("Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.");
+                    ui.small(t!("Gözlem ve geçmiş katalog inceleme aracıdır; deprem tahmini yapmaz.", "A tool for exploring observations and past catalogs; it does not predict earthquakes."));
                 });
             });
         egui::CentralPanel::default().show(ctx, |ui| {
