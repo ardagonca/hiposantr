@@ -8,7 +8,7 @@ A Windows desktop app that shows the earthquake history of Türkiye and its surr
 
 > Hiposantr is a tool for exploring past records. It does not predict earthquakes.
 
-![36,446 earthquakes from 1900 to today in Hiposantr: 3D scene on the left, magnitude of completeness and b-value on the right, timeline at the bottom](docs/ekran.png)
+![36,446 earthquakes from 1900 to today in Hiposantr: 3D scene on the left, magnitude of completeness and b-value on the right, timeline at the bottom](docs/screenshot.png)
 
 ## Features
 
