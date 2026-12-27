@@ -5,6 +5,10 @@
 ```sh
 cargo test mine -- --nocapture
 cargo test --release performance -- --ignored --nocapture
+cargo test --release frame_time -- --ignored --nocapture
+# PowerShell; klasöre sentetik katalog yazar
+$env:HIPOSANTR_OLCUM="C:\olcum\Hiposantr"; $env:HIPOSANTR_OLAY="1000000"
+cargo test --release ingest_rate -- --ignored --nocapture
 ```
 
 ## Özet
@@ -74,13 +78,19 @@ Release derlemesi, Intel Core i5-12450H, 32 GB RAM. Olaylar sentetik, ölçümle
 |---|---|
 | Süzme ve histogram p95 ≤ 500 ms | 5 ms (250 bin olay, yalnız hesap) |
 | Seçim p95 ≤ 100 ms | 28 ms (250 bin olay, yalnız hesap) |
-| 250 bin noktayla p95 kare ≤ 33 ms | **Ölçülmedi** |
-| ≥ 5.000 olay/sn alım | **Ölçülmedi** (aşağıdaki süreyi ağ belirliyor) |
-| Tepe bellek ≤ 2 GiB | 0,9 GiB (gerçek katalog, 36 bin olay; 250 bin olayla ölçülmedi) |
+| 250 bin noktayla p95 kare ≤ 33 ms | Tuttu: 24 ms (Intel UHD), 23 ms (RTX 4060) |
+| ≥ 5.000 olay/sn alım | Tuttu: 13.535 olay/sn (1 milyon olay, üç koşunun en kötüsü) |
+| Tepe bellek ≤ 2 GiB | Tuttu: uygulama 0,8 GiB, yazma testi 0,8 GiB (1 milyon olay, üç koşunun en kötüsü) |
 
 Arka planda kümeleme 10 bin olayda 0,2 sn, 40 bin olayda 2,8 sn sürdü. Süre olay sayısının karesiyle artar. Mc hata payı 40 bin olayda 0,35 sn sürdü.
 
+- **Kare süresi:** Uygulamanın tamamı pencere açılmadan 1920×1080 çizildi, her karede GPU'nun bitmesi beklendi. 10 saniye ısınmadan sonra 60 saniye kamera döndürüldü. Bu sırada kümeleme arka planda çalıştı ve katalog 15 saniyede bir yenilendi. Ekrana sunma ve dikey eşitleme süresi dahil değil. Oynatma sırasında ölçülmedi.
+- **Takılma:** En uzun tek kare 174 ms sürdü (iki ekran kartının en kötüsü). Nedeni ayrıca incelenmedi, katalog yenilenirken bütün noktaların yeniden hazırlanması olabilir.
+- **Ölçümün düzelttikleri:** İlk ölçümde p95 53–61 ms, 1 milyon olayda tepe bellek 2,4 GiB çıktı. Tür sayıları ve büyük deprem işaretleri artık her karede değil, katalog değişince hesaplanıyor. Ham JSON da katalog okunurken belleğe alınmıyor, veritabanında duruyor.
+
 ### Gerçek katalogla deneme
+
+Bu deneme yukarıdaki düzeltmelerden önce yapıldı.
 
 27 Aralık 2026'da release sürümü boş bir klasörle açıldı ve USGS kataloğunu baştan indirdi.
 

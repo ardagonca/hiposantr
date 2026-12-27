@@ -69,7 +69,7 @@ Tek doğruluk kaynağı kullanıcı profilindeki DuckDB dosyasıdır. Analitik s
 - İşçiler arasında iki dilimlik sınırlı kanal bellek artışını önler. Arayüz son filtre isteğini beklemeden değiştirir, yalnız güncel istek numaralı değişmez sonuçları alır. Hazır olduğunda işçi yeniden çizim ister.
 - Arayüz disk, ağ, sorgu, işçi bitişi veya GPU okumasını beklemez. Kare başına en çok 4 MiB aktarır, yeni sahne hazır olana kadar eskisini gösterir. Eski sorguların sonuçlarını atar.
 
-Hedefler ölçülmedi. Windows 11, 16 GB RAM, SSD, tümleşik GPU, 1080p ve release derlemesinde CPU/GPU modelini kaydet. Sabit tohumlu 1 milyon olayla üç koşunun en kötü sonucunu raporla.
+Sonuçlar [doğrulama raporunda](dogrulama.md). Ölçüm koşulları: Windows 11, 16 GB RAM, SSD, tümleşik GPU, 1080p ve release derlemesinde CPU/GPU modelini kaydet. Sabit tohumlu 1 milyon olayla üç koşunun en kötü sonucunu raporla.
 
 | Hedef | Ölçüm ve gerekçe |
 |---|---|

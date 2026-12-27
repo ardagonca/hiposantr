@@ -372,8 +372,9 @@ impl Store {
     }
 
     /// Latest source version of each event among revisions recorded locally up to `cut`.
+    /// `raw_json` stays empty: it is not shown and would take most of the memory.
     pub fn events(&self, cut: Option<i64>) -> Result<Vec<Event>> {
-        let mut stmt = self.conn.prepare("SELECT ext_id,lon,lat,depth_km,mag,origin_time_ms,source_updated_ms,mag_type,status,raw_json FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY source,ext_id ORDER BY COALESCE(source_updated_ms,local_recorded_ms) DESC,seq_id DESC) AS rn FROM revision WHERE local_recorded_ms<=?) WHERE rn=1 ORDER BY origin_time_ms,ext_id")?;
+        let mut stmt = self.conn.prepare("SELECT ext_id,lon,lat,depth_km,mag,origin_time_ms,source_updated_ms,mag_type,status,'' FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY source,ext_id ORDER BY COALESCE(source_updated_ms,local_recorded_ms) DESC,seq_id DESC) AS rn FROM revision WHERE local_recorded_ms<=?) WHERE rn=1 ORDER BY origin_time_ms,ext_id")?;
         let rows = stmt.query_map([cut.unwrap_or(i64::MAX)], event)?;
         rows.collect()
     }

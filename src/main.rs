@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod analysis;
+#[cfg(test)]
+mod bench;
 mod catalog;
 mod ingest;
 mod mine;
@@ -77,10 +79,14 @@ struct App {
     error: Option<String>,
     /// Sorted by origin time.
     events: Vec<ingest::Event>,
+    /// The few events marked on the timeline.
+    large: Vec<ingest::Event>,
     timeline: timeline::Timeline,
     selected: Option<usize>,
     history: Option<catalog::History>,
     mag_type: String,
+    /// Counted once per catalog: doing it every frame took 20 ms for 250k events.
+    types: std::collections::BTreeMap<String, usize>,
     /// Changes whenever `events` is replaced.
     generation: u64,
     mc_error: analysis::Worker<ErrorKey, (Option<f64>, usize)>,
@@ -96,9 +102,19 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
         let state = cc.wgpu_render_state.clone().expect("wgpu renderer");
-        let (commands, messages) = catalog::start(&cc.egui_ctx);
+        Self::with(&cc.egui_ctx, state, catalog::start(&cc.egui_ctx))
+    }
+
+    fn with(
+        ctx: &egui::Context,
+        state: eframe::egui_wgpu::RenderState,
+        (commands, messages): (
+            mpsc::Sender<catalog::Command>,
+            mpsc::Receiver<catalog::Message>,
+        ),
+    ) -> Self {
+        ctx.set_visuals(egui::Visuals::dark());
         Self {
             commands,
             messages,
@@ -108,13 +124,15 @@ impl App {
             exported: None,
             error: None,
             events: Vec::new(),
+            large: Vec::new(),
             timeline: timeline::Timeline::new(catalog::now_ms()),
             selected: None,
             history: None,
             mag_type: String::new(),
+            types: Default::default(),
             generation: 0,
-            mc_error: analysis::Worker::new(&cc.egui_ctx),
-            clusters: analysis::Worker::new(&cc.egui_ctx),
+            mc_error: analysis::Worker::new(ctx),
+            clusters: analysis::Worker::new(ctx),
             lock: None,
             by_cluster: false,
             paint: Paint::Waiting,
@@ -144,14 +162,16 @@ impl App {
                     if self.auto_frame {
                         self.camera = self.home;
                     }
+                    let large = events.iter().filter(|e| timeline::is_large(e));
+                    self.large = large.cloned().collect();
                     self.events = events;
                     self.generation += 1;
                     self.paint = Paint::Waiting;
                     self.repaint(Paint::Depth, |_| None);
-                    let types = self.type_counts();
-                    if !types.iter().any(|(name, _)| *name == self.mag_type) {
-                        let most = types.into_iter().max_by_key(|(_, count)| *count);
-                        self.mag_type = most.map(|(name, _)| name).unwrap_or_default();
+                    self.types = self.type_counts();
+                    if !self.types.contains_key(&self.mag_type) {
+                        let most = self.types.iter().max_by_key(|(_, count)| **count);
+                        self.mag_type = most.map(|(name, _)| name.clone()).unwrap_or_default();
                     }
                     self.select(id.and_then(|id| self.events.iter().position(|e| e.id == id)));
                 }
@@ -253,13 +273,12 @@ impl App {
 
     fn analysis_panel(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>) {
         ui.heading("Tamlık büyüklüğü (Mc)");
-        let types = self.type_counts();
         egui::ComboBox::from_label("Büyüklük türü")
             .selected_text(&self.mag_type)
             .show_ui(ui, |ui| {
-                for (name, count) in types {
+                for (name, count) in &self.types {
                     let text = format!("{name} ({count})");
-                    ui.selectable_value(&mut self.mag_type, name, text);
+                    ui.selectable_value(&mut self.mag_type, name.clone(), text);
                 }
             });
         let mag_type = self.mag_type.clone();
@@ -684,7 +703,7 @@ impl eframe::App for App {
             ui.label("WGS84 · Derinlik gerçek ölçekte, kaynak düşey referansı doğrulanmamıştır. Kıyılar: Natural Earth.");
         });
         egui::TopBottomPanel::bottom("timeline")
-            .show(ctx, |ui| self.timeline.show(ui, &self.events));
+            .show(ctx, |ui| self.timeline.show(ui, &self.large));
         let window = self.timeline.window();
         let range = timeline::range(&self.events, window);
         egui::SidePanel::right("analysis")

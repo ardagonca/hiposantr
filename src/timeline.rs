@@ -21,6 +21,11 @@ pub fn range(events: &[Event], (start, end): (i64, i64)) -> std::ops::Range<usiz
             .max(first)
 }
 
+/// Marked on the timeline.
+pub fn is_large(event: &Event) -> bool {
+    event.magnitude.is_some_and(|m| m >= 6.5)
+}
+
 pub struct Timeline {
     start_day: i64,
     end_day: i64,
@@ -68,7 +73,8 @@ impl Timeline {
         self.cursor = self.cursor.clamp(start, end);
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, events: &[Event]) {
+    /// `large` holds only the events to mark, sorted by time.
+    pub fn show(&mut self, ui: &mut egui::Ui, large: &[Event]) {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button(if self.playing { "Durdur" } else { "Oynat" })
@@ -119,10 +125,8 @@ impl Timeline {
         let track = slider.rect.x_range().shrink(slider.rect.height() / 2.5);
         let pointer = slider.interact_pointer_pos().or(slider.hover_pos());
         let mut near: Option<(f32, &Event)> = None;
-        for event in &events[range(events, (start, end))] {
-            let Some(m) = event.magnitude.filter(|m| *m >= 6.5) else {
-                continue;
-            };
+        for event in &large[range(large, (start, end))] {
+            let m = event.magnitude.unwrap_or_default();
             let part = (event.origin_time_ms - start) as f64 / (end - start) as f64;
             let x = track.min + track.span() * part as f32;
             let height = if m >= 7.5 { 10.0 } else { 5.0 };
