@@ -23,7 +23,16 @@ Türkiye ve çevresinin deprem geçmişini gerçek derinliğiyle 3B gösteren Wi
 
 ## Kurulum
 
-Hazır kurulum dosyası henüz yok, kaynaktan derlemek gerekiyor. Gerekenler:
+1. [Son sürümden](https://github.com/ardagonca/hiposantr/releases/latest) `hiposantr-…-windows-x64.zip` dosyasını indirin.
+2. Zip'i bir klasöre çıkarıp `hiposantr.exe` dosyasını açın. Kurulum gerekmez.
+
+Dosya imzalı değildir, bu yüzden Windows SmartScreen uyarı gösterebilir. "Ek bilgi" ve "Yine de çalıştır" ile açılır.
+
+İlk açılışta indirme kendiliğinden başlar. Katalog `%LOCALAPPDATA%\Hiposantr\catalog.duckdb` dosyasına yazılır, Parquet aktarımları da aynı klasöre `katalog-…` adıyla kaydedilir. Uygulamayı kaldırmak için `hiposantr.exe` dosyasını ve bu klasörü silmek yeterlidir.
+
+### Kaynaktan derleme
+
+Gerekenler:
 
 - Windows 11
 - Güncel kararlı [Rust](https://rustup.rs/)
@@ -36,8 +45,6 @@ cargo run --release
 ```
 
 DuckDB de kaynaktan derlendiği için ilk derleme uzun sürer, 10 dakikayı geçebilir.
-
-İlk açılışta indirme kendiliğinden başlar. Katalog `%LOCALAPPDATA%\Hiposantr\catalog.duckdb` dosyasına yazılır, Parquet aktarımları da aynı klasöre `katalog-…` adıyla kaydedilir.
 
 ## Kontroller
 
@@ -99,3 +106,7 @@ Ayrıntılı belgeler: [uygulama planı](PLAN.md), [mimari](docs/mimari.md), [an
 ## Veri kaynağı
 
 Deprem verileri [USGS FDSN Event Web Service](https://earthquake.usgs.gov/fdsnws/event/1/) üzerinden alınır. Kıyı çizgileri [Natural Earth](https://www.naturalearthdata.com/) verisidir (kamu malı, [ayrıntılar](assets/README.md)). Küçük depremlerin kaydı döneme göre değişir, eski yıllarda az deprem görünmesi az deprem olduğu anlamına gelmez.
+
+## Lisans
+
+Hiposantr'ın kodu [MIT lisanslıdır](LICENSE). Üçüncü taraf bileşenlerin lisansları yayın paketindeki `UCUNCU-TARAF-LISANSLARI.txt` dosyasındadır, bu paketi `python tools/paket.py` üretir.
