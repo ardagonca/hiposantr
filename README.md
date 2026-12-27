@@ -4,11 +4,11 @@ A Windows desktop app that shows the earthquake history of Türkiye and its surr
 
 *Hiposantr is Turkish for hypocenter, the point underground where an earthquake starts.*
 
+**[Download the latest version for Windows](https://github.com/ardagonca/hiposantr/releases/latest)** · [Installation](#installation) · [Controls](#controls)
+
 > Hiposantr is a tool for exploring past records. It does not predict earthquakes.
 
-![36,446 earthquakes from 1900 to today in Hiposantr: 3D scene on the left, magnitude of completeness panel on the right, timeline at the bottom](docs/ekran.png)
-
-The interface is available in English and Turkish. It follows the Windows display language at first, and the button in the top right corner switches it.
+![36,446 earthquakes from 1900 to today in Hiposantr: 3D scene on the left, magnitude of completeness and b-value on the right, timeline at the bottom](docs/ekran.png)
 
 ## Features
 
@@ -22,6 +22,8 @@ The interface is available in English and Turkish. It follows the Windows displa
 - **b-value and clusters:** The b-value is shown with its uncertainty. Earthquakes are separated into clustered and background events with the Zaliapin–Ben-Zion method and compared with Gardner–Knopoff. The [validation report](docs/dogrulama.md) (in Turkish) shows how well the methods perform.
 - **Parquet export:** The selected knowledge cut is written to Parquet files that other tools can open.
 - **Missing data stays visible:** Earthquakes with unknown depth are left out of the scene, but their number is shown. Parts of the catalog that could not be downloaded are reported as errors.
+- **English and Turkish:** The interface follows the Windows display language at first. The button in the top right corner switches it, and the app remembers your choice.
+- **Room for large catalogs:** In tests with 250,000 synthetic earthquakes, 95% of frames took 24 ms or less ([how it was measured](docs/dogrulama.md), in Turkish).
 
 ## Installation
 
@@ -83,7 +85,9 @@ Network and database work runs on separate threads, so the interface never waits
 | [`src/timeline.rs`](src/timeline.rs) | Date range and playback |
 | [`src/mine.rs`](src/mine.rs) | Mc, b-value and clustering |
 | [`src/analysis.rs`](src/analysis.rs) | Analysis worker, cancellation and debouncing |
-| [`src/lang.rs`](src/lang.rs) | Turkish and English interface texts |
+| [`src/lang.rs`](src/lang.rs) | Interface language and the saved choice |
+| [`src/bench.rs`](src/bench.rs) | Tests and timings that run the whole app without a window |
+| [`tools/paket.py`](tools/paket.py) | Builds the release package |
 
 ## Roadmap
 
@@ -93,6 +97,9 @@ Network and database work runs on separate threads, so the interface never waits
 - [x] **M3:** Catalog updates, record history and Parquet export
 - [x] **M4:** Timeline, earthquake selection, coastlines and magnitude of completeness (Mc)
 - [x] **M5:** b-value and earthquake clusters ([known limits and what was not measured](docs/dogrulama.md), in Turkish)
+- [x] **1.0:** First release for Windows
+- [x] **1.1:** English interface
+- [ ] **Next:** Active fault lines and a vertical cross-section through the earthquakes
 
 ## Development
 
@@ -102,7 +109,7 @@ cargo clippy --all-targets
 cargo test
 ```
 
-The tests never use the network. They run on saved USGS responses in `tests/fixtures` and on a fake source.
+The tests never use the network. They run on saved USGS responses in `tests/fixtures` and on a fake source. One test draws the whole app without opening a window, so it needs a working graphics driver.
 
 The detailed documents are in Turkish: [implementation plan](PLAN.md), [architecture](docs/mimari.md), [analysis methods](docs/madencilik.md), [interface design](docs/arayuz.md) and [data sources](docs/kaynaklar.md). They also describe features that have not been built yet.
 
