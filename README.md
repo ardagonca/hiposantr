@@ -1,42 +1,44 @@
 # Hiposantr
 
-Türkiye ve çevresinin deprem geçmişini gerçek derinliğiyle 3B gösteren Windows masaüstü uygulaması. Rust ile yazıldı, sunucusu yok, katalog bir kez indikten sonra internetsiz de açılıyor.
+A Windows desktop app that shows the earthquake history of Türkiye and its surroundings in 3D, at true depth. It is written in Rust, needs no server, and opens offline once the catalog has been downloaded.
 
-*Hiposantr (iç merkez), depremin yer altında başladığı noktadır.*
+*Hiposantr is Turkish for hypocenter, the point underground where an earthquake starts.*
 
-> Hiposantr geçmiş kayıtları inceleme aracıdır, deprem tahmini yapmaz.
+> Hiposantr is a tool for exploring past records. It does not predict earthquakes.
 
-![Hiposantr'da 1900'den bugüne 36.446 deprem: solda 3B sahne, sağda tamlık büyüklüğü paneli, altta zaman çizelgesi](docs/ekran.png)
+![36,446 earthquakes from 1900 to today in Hiposantr: 3D scene on the left, magnitude of completeness panel on the right, timeline at the bottom](docs/ekran.png)
 
-## Özellikler
+The app's interface is in Turkish. Where this page names a button or menu, the Turkish label is given in quotes.
 
-- **Gerçek derinlik:** Depremler yer altındaki konumlarında çizilir, üç eksende de ölçek aynıdır. Renk derinliği, boyut büyüklüğü gösterir.
-- **1900'den başlayan katalog:** 35–43°K, 25–46°D kutusundaki kayıtlar USGS'ten iner ve bilgisayarda DuckDB dosyasında saklanır.
-- **Kesintiye dayanıklı indirme:** Uygulama yarıda kapanırsa indirme kaldığı yerden sürer. İstediğiniz zaman duraklatabilirsiniz.
-- **Güncelleme ve kayıt geçmişi:** Her açılışta ve "Yenile" düğmesiyle yeni ve değişen kayıtlar alınır. Değişen kaydın eski hali silinmez, "Bilgi kesiti" menüsünden kataloğun önceki halleri görülebilir.
-- **Zaman çizelgesi:** Seçilen tarih aralığı ileri oynatılır veya imleçle geri sarılır. M6,5 ve üzeri depremler çubukta işaretlidir.
-- **Deprem seçimi:** Tıklanan depremin ayrıntıları ve kayıt geçmişi görünür.
-- **Tamlık büyüklüğü (Mc):** Kataloğun hangi büyüklükten itibaren eksiksiz sayılabileceği, seçilen büyüklük türü ve imlece kadar olan süre için hesaplanır. Veri azsa "yetersiz veri" yazar.
-- **b-değeri ve kümeler:** b-değeri hata payıyla verilir. Depremler Zaliapin–Ben-Zion yöntemiyle kümelenmiş ve arka plan olarak ayrılır, Gardner–Knopoff ile karşılaştırılır. Yöntemlerin ne kadar tuttuğu [doğrulama raporunda](docs/dogrulama.md).
-- **Parquet aktarımı:** Seçili bilgi kesiti, başka araçlarda açılabilen Parquet dosyalarına yazılır.
-- **Eksik veri gizlenmez:** Derinliği bilinmeyen depremler sahneye konmaz, sayıları ayrıca yazılır. İnemeyen dilimler hata olarak görünür.
+## Features
 
-## Kurulum
+- **True depth:** Earthquakes are drawn at their position underground, with the same scale on all three axes. Color shows depth and size shows magnitude.
+- **Catalog from 1900 onwards:** Records inside 35–43°N, 25–46°E are downloaded from USGS and stored on your computer in a DuckDB file.
+- **Downloads that survive interruptions:** If the app closes halfway, the download continues from where it stopped. You can also pause it at any time.
+- **Updates and record history:** New and changed records are fetched at every start and with the "Yenile" (Refresh) button. Earlier versions of a changed record are kept, and the "Bilgi kesiti" (Knowledge cut) menu shows the catalog as it was known at an earlier date.
+- **Timeline:** Play through a date range or drag the cursor back and forth. Earthquakes of M6.5 and above are marked on the bar.
+- **Earthquake selection:** Click an earthquake to see its details and record history.
+- **Magnitude of completeness (Mc):** The magnitude above which the catalog can be considered complete, calculated for the selected magnitude type and the period up to the cursor. If there is too little data, the app says so ("yetersiz veri").
+- **b-value and clusters:** The b-value is shown with its uncertainty. Earthquakes are separated into clustered and background events with the Zaliapin–Ben-Zion method and compared with Gardner–Knopoff. The [validation report](docs/dogrulama.md) (in Turkish) shows how well the methods perform.
+- **Parquet export:** The selected knowledge cut is written to Parquet files that other tools can open.
+- **Missing data stays visible:** Earthquakes with unknown depth are left out of the scene, but their number is shown. Parts of the catalog that could not be downloaded are reported as errors.
 
-1. [Son sürümden](https://github.com/ardagonca/hiposantr/releases/latest) `hiposantr-…-windows-x64.zip` dosyasını indirin.
-2. Zip'i bir klasöre çıkarıp `hiposantr.exe` dosyasını açın. Kurulum gerekmez.
+## Installation
 
-Dosya imzalı değildir, bu yüzden Windows SmartScreen uyarı gösterebilir. "Ek bilgi" ve "Yine de çalıştır" ile açılır.
+1. Download `hiposantr-…-windows-x64.zip` from the [latest release](https://github.com/ardagonca/hiposantr/releases/latest).
+2. Extract the zip to a folder and open `hiposantr.exe`. There is nothing to install.
 
-İlk açılışta indirme kendiliğinden başlar. Katalog `%LOCALAPPDATA%\Hiposantr\catalog.duckdb` dosyasına yazılır, Parquet aktarımları da aynı klasöre `katalog-…` adıyla kaydedilir. Uygulamayı kaldırmak için `hiposantr.exe` dosyasını ve bu klasörü silmek yeterlidir.
+The file is not signed, so Windows SmartScreen may show a warning. Choose "More info", then "Run anyway".
 
-### Kaynaktan derleme
+The download starts by itself the first time you open the app. The catalog is saved to `%LOCALAPPDATA%\Hiposantr\catalog.duckdb`, and Parquet exports go to the same folder under names starting with `katalog-`. To remove the app, delete `hiposantr.exe` and that folder.
 
-Gerekenler:
+### Building from source
+
+You need:
 
 - Windows 11
-- Güncel kararlı [Rust](https://rustup.rs/)
-- Visual Studio Build Tools, "Desktop development with C++" bileşeniyle
+- A current stable version of [Rust](https://rustup.rs/)
+- Visual Studio Build Tools with the "Desktop development with C++" workload
 
 ```sh
 git clone https://github.com/ardagonca/hiposantr.git
@@ -44,54 +46,54 @@ cd hiposantr
 cargo run --release
 ```
 
-DuckDB de kaynaktan derlendiği için ilk derleme uzun sürer, 10 dakikayı geçebilir.
+DuckDB is compiled from source too, so the first build is slow and can take more than 20 minutes.
 
-## Kontroller
+## Controls
 
-| İşlem | Fare | Klavye |
+| Action | Mouse | Keyboard |
 |---|---|---|
-| Döndür | Sol tuşla sürükle | |
-| Kaydır | Sağ veya orta tuşla sürükle | `W` `A` `S` `D` veya oklar |
-| Yakınlaştır | Tekerlek | `+` / `-` |
-| Üstten / yandan bakış | | `T` / `Y` |
-| Görünümü sıfırla | | `R` |
-| Deprem seç / seçimi temizle | Tıkla / boşluğa tıkla | – / `Esc` |
-| Oynat / durdur | "Oynat" düğmesi | Boşluk |
+| Rotate | Drag with the left button | |
+| Pan | Drag with the right or middle button | `W` `A` `S` `D` or arrow keys |
+| Zoom | Wheel | `+` / `-` |
+| View from above / from the side | | `T` / `Y` |
+| Reset the view | | `R` |
+| Select an earthquake / clear the selection | Click it / click empty space | – / `Esc` |
+| Play / stop | "Oynat" button | Space |
 
-## Nasıl çalışıyor
+## How it works
 
 ```mermaid
 flowchart LR
-    USGS[USGS FDSN] -->|GeoJSON| AG[Ağ işçisi]
-    AG --> KAT[Katalog işçisi]
-    KAT <--> DB[(DuckDB)]
-    KAT --> UI[Arayüz: egui]
-    UI --> SAHNE[3B sahne: wgpu]
+    USGS[USGS FDSN] -->|GeoJSON| NET[Network worker]
+    NET --> CAT[Catalog worker]
+    CAT <--> DB[(DuckDB)]
+    CAT --> UI[Interface: egui]
+    UI --> SCENE[3D scene: wgpu]
 ```
 
-Ağ ve veritabanı işleri ayrı iş parçacıklarında yürür, arayüz bunları beklemez. İndirme yıllık dilimlere bölünür, USGS'in 20.000 kayıtlık sorgu sınırına yaklaşan dilimler ikiye ayrılır. Her dilimin kayıtları ve "tamamlandı" işareti aynı transaction'da yazılır, bu yüzden yarım kalmış bir dilim tamamlanmış görünmez.
+Network and database work runs on separate threads, so the interface never waits for it. The download is split into yearly slices, and slices that come close to the USGS limit of 20,000 records per query are split in two. The records of a slice and its "done" mark are written in the same transaction, so a half-finished slice never looks complete.
 
-| Dosya | Görevi |
+| File | Purpose |
 |---|---|
-| [`src/main.rs`](src/main.rs) | Pencere, durum bilgisi ve lejant |
-| [`src/catalog.rs`](src/catalog.rs) | İndirme akışı, dilim bölme, yeniden deneme |
-| [`src/ingest.rs`](src/ingest.rs) | GeoJSON ayrıştırma ve doğrulama |
-| [`src/store.rs`](src/store.rs) | DuckDB tabloları ve transaction'lar |
-| [`src/scene.rs`](src/scene.rs) | Koordinat dönüşümü, kamera, deprem seçimi, GPU çizimi |
-| [`src/timeline.rs`](src/timeline.rs) | Zaman aralığı ve oynatma |
-| [`src/mine.rs`](src/mine.rs) | Mc, b-değeri ve kümeleme |
-| [`src/analysis.rs`](src/analysis.rs) | Analiz işçisi, iptal ve bekleme |
+| [`src/main.rs`](src/main.rs) | Window, status and legend |
+| [`src/catalog.rs`](src/catalog.rs) | Download flow, slice splitting, retries |
+| [`src/ingest.rs`](src/ingest.rs) | GeoJSON parsing and validation |
+| [`src/store.rs`](src/store.rs) | DuckDB tables and transactions |
+| [`src/scene.rs`](src/scene.rs) | Coordinate transform, camera, earthquake selection, GPU drawing |
+| [`src/timeline.rs`](src/timeline.rs) | Date range and playback |
+| [`src/mine.rs`](src/mine.rs) | Mc, b-value and clustering |
+| [`src/analysis.rs`](src/analysis.rs) | Analysis worker, cancellation and debouncing |
 
-## Yol haritası
+## Roadmap
 
-- [x] **M0:** Pencere ve veri kaynağı kararları
-- [x] **M1:** Gerçek depremlerle 3B sahne
-- [x] **M2:** Kesintiye dayanıklı yerel katalog
-- [x] **M3:** Katalog güncelleme, kayıt geçmişi ve Parquet aktarımı
-- [x] **M4:** Zaman çizelgesi, deprem seçimi, kıyı çizgileri ve tamlık büyüklüğü (Mc)
-- [x] **M5:** b-değeri ve deprem kümeleri ([bilinen sınırlar ve ölçülmeyenler](docs/dogrulama.md))
+- [x] **M0:** Window and data source decisions
+- [x] **M1:** 3D scene with real earthquakes
+- [x] **M2:** Local catalog that survives interruptions
+- [x] **M3:** Catalog updates, record history and Parquet export
+- [x] **M4:** Timeline, earthquake selection, coastlines and magnitude of completeness (Mc)
+- [x] **M5:** b-value and earthquake clusters ([known limits and what was not measured](docs/dogrulama.md), in Turkish)
 
-## Geliştirme
+## Development
 
 ```sh
 cargo fmt --check
@@ -99,14 +101,14 @@ cargo clippy --all-targets
 cargo test
 ```
 
-Testler ağa çıkmaz, `tests/fixtures` altındaki kayıtlı USGS yanıtlarını ve sahte bir kaynağı kullanır.
+The tests never use the network. They run on saved USGS responses in `tests/fixtures` and on a fake source.
 
-Ayrıntılı belgeler: [uygulama planı](PLAN.md), [mimari](docs/mimari.md), [analiz yöntemleri](docs/madencilik.md), [arayüz tasarımı](docs/arayuz.md), [veri kaynakları](docs/kaynaklar.md). Bu belgeler henüz yazılmamış özellikleri de anlatır.
+The detailed documents are in Turkish: [implementation plan](PLAN.md), [architecture](docs/mimari.md), [analysis methods](docs/madencilik.md), [interface design](docs/arayuz.md) and [data sources](docs/kaynaklar.md). They also describe features that have not been built yet.
 
-## Veri kaynağı
+## Data sources
 
-Deprem verileri [USGS FDSN Event Web Service](https://earthquake.usgs.gov/fdsnws/event/1/) üzerinden alınır. Kıyı çizgileri [Natural Earth](https://www.naturalearthdata.com/) verisidir (kamu malı, [ayrıntılar](assets/README.md)). Küçük depremlerin kaydı döneme göre değişir, eski yıllarda az deprem görünmesi az deprem olduğu anlamına gelmez.
+Earthquake data comes from the [USGS FDSN Event Web Service](https://earthquake.usgs.gov/fdsnws/event/1/). Coastlines are from [Natural Earth](https://www.naturalearthdata.com/) (public domain, [details](assets/README.md) in Turkish). How many small earthquakes were recorded varies by period, so few earthquakes in the early years does not mean that few happened.
 
-## Lisans
+## License
 
-Hiposantr'ın kodu [MIT lisanslıdır](LICENSE). Üçüncü taraf bileşenlerin lisansları yayın paketindeki `UCUNCU-TARAF-LISANSLARI.txt` dosyasındadır, bu paketi `python tools/paket.py` üretir.
+Hiposantr's code is released under the [MIT license](LICENSE). The licenses of third-party components are in `UCUNCU-TARAF-LISANSLARI.txt` inside the release package, which `python tools/paket.py` builds.
